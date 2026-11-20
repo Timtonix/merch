@@ -44,9 +44,14 @@
     </style>
   </head>
   <body class="min-h-screen text-zinc-900 antialiased">
+    <% pdf_href =
+      if @order_id_param,
+        do: ~p"/admin/print-sheet/pdf?order_id=#{@order_id_param}",
+        else: ~p"/admin/print-sheet/pdf" %>
+
     <!-- Barre de contrôle supérieure (masquée lors de l'impression physique) -->
     <header class="no-print sticky top-0 z-50 border-b border-zinc-200 bg-white/95 px-6 py-4 backdrop-blur shadow-sm dark:border-zinc-800 dark:bg-zinc-900/95">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3">
           <.link
             href={~p"/admin"}
@@ -59,16 +64,39 @@
               Planche d'imposition A4 · {length(@orders)} commande(s) · {@packed.total_items} stickers
             </h1>
             <p class="text-xs text-zinc-500">
-              Format A4 portrait (210×297 mm) · Grille 3×4 · {@packed.total_pages} page(s) · Espacement 3 mm
+              Format A4 (210×297 mm) · {@packed.total_pages} page(s) · Marges {@packed.margin_x_mm}/{@packed.margin_y_mm} mm · Espacement {@packed.spacing_mm} mm · Auto-trim PNG 6,0 cm exacts en PDF
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <%= if @packed.total_items > 0 do %>
+            <.link
+              id="download-pdf-btn"
+              href={pdf_href}
+              class="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-xs font-semibold text-white shadow transition hover:bg-zinc-700 hover:shadow-md dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              <svg
+                class="size-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke-width="2"
+                stroke="currentColor"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
+                />
+              </svg>
+              <span>Télécharger le PDF (1:1 exact)</span>
+            </.link>
+          <% end %>
+
           <button
             type="button"
             onclick="window.print()"
-            class="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-xs font-semibold text-white shadow transition hover:bg-zinc-700 hover:shadow-md dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            class="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
             <svg
               class="size-4"
@@ -83,7 +111,7 @@
                 d="M6.72 13.829c-.24-1.015-.36-2.072-.36-3.149 0-4.032 3.033-7.38 7-7.933A7.5 7.5 0 0 1 18 10.5c0 1.077-.12 2.134-.36 3.149m-10.92 0a1.5 1.5 0 0 0-1.08 1.44v3.161c0 .828.672 1.5 1.5 1.5h11.76c.828 0 1.5-.672 1.5-1.5v-3.161a1.5 1.5 0 0 0-1.08-1.44m-12.6 0h12.6"
               />
             </svg>
-            <span>Imprimer / Exporter en PDF</span>
+            <span>Imprimer (navigateur)</span>
           </button>
 
           <%= if @order_ids != [] do %>
@@ -96,7 +124,7 @@
                 type="submit"
                 class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
               >
-                <span>Marquer ces commandes comme imprimées</span>
+                <span>Marquer comme imprimées</span>
               </button>
             </form>
           <% end %>
@@ -118,72 +146,71 @@
           class="sheet-page relative overflow-hidden bg-white text-zinc-900"
           style="width: 210mm; min-height: 297mm; height: 297mm; max-height: 297mm; margin: 0 auto; box-sizing: border-box;"
         >
-          <!-- En-tête technique discret dans la marge supérieure -->
+          <!-- En-tête technique discret dans la marge supérieure (0..5 mm) + règle 50 mm -->
           <div
-            class="absolute text-[8px] tracking-wide text-zinc-400 font-mono select-none"
-            style="top: 8mm; left: 12mm; right: 12mm; display: flex; justify-content: space-between;"
+            class="absolute text-[7px] tracking-wide text-zinc-400 font-mono select-none"
+            style="top: 1.5mm; left: 4.5mm; right: 4.5mm; display: flex; align-items: center; justify-content: space-between;"
           >
-            <span>PLANCHE MERCH A4 · FEUILLE {page.page_number}/{page.total_pages}</span>
-            <span>{page.items_count} STICKERS · FORMAT(S) ADAPTATIF(S)</span>
-            <span>COMMANDE(S) : {Enum.map(@orders, &"##{&1.id}") |> Enum.join(", ")}</span>
+            <span>PLANCHE A4 · FEUILLE {page.page_number}/{page.total_pages} · {page.items_count} STICKERS</span>
+            <span class="inline-flex flex-col items-center">
+              <span style="display: block; width: 50mm; height: 1.4mm; border-bottom: 0.45pt solid #888; border-left: 0.45pt solid #888; border-right: 0.45pt solid #888;"></span>
+              <span style="font-size: 5.5px; line-height: 1.2;">50 mm · Échelle 100%</span>
+            </span>
+            <span>CMD : {Enum.map(@orders, &"##{&1.id}") |> Enum.join(", ")}</span>
           </div>
 
-          <!-- Positionnement individuel de chaque sticker au millimètre près -->
+          <!-- Positionnement individuel de chaque sticker au millimètre près (0 padding interne) -->
           <%= for item <- page.items do %>
             <div
-              class="absolute flex flex-col items-center justify-center p-1 box-sizing: border-box;"
+              class="absolute flex flex-col items-center justify-center p-0 box-border"
               style={"left: #{item.x_mm}mm; top: #{item.y_mm}mm; width: #{item.width_mm}mm; height: #{item.height_mm}mm;"}
             >
               <!-- Ligne de guide de découpe ultra fine (faint crop guide) -->
               <div
                 class="absolute inset-0 pointer-events-none"
-                style="border: 0.25px dashed rgba(180, 180, 180, 0.5);"
+                style="border: 0.25px dashed rgba(180, 180, 180, 0.55);"
               >
               </div>
 
               <!-- Repères de coupe aux 4 coins (corner crop marks) pour guider la règle et le cutter -->
-              <!-- Coin haut-gauche -->
               <div
                 class="absolute pointer-events-none"
-                style="top: -2mm; left: -2mm; width: 4mm; height: 4mm;"
+                style="top: -1.8mm; left: -1.8mm; width: 3.6mm; height: 3.6mm;"
               >
                 <svg viewBox="0 0 16 16" class="size-full overflow-visible">
-                  <line x1="8" y1="0" x2="8" y2="6" stroke="#999" stroke-width="0.5" />
-                  <line x1="0" y1="8" x2="6" y2="8" stroke="#999" stroke-width="0.5" />
+                  <line x1="8" y1="0" x2="8" y2="6" stroke="#888" stroke-width="0.5" />
+                  <line x1="0" y1="8" x2="6" y2="8" stroke="#888" stroke-width="0.5" />
                 </svg>
               </div>
-              <!-- Coin haut-droit -->
               <div
                 class="absolute pointer-events-none"
-                style="top: -2mm; right: -2mm; width: 4mm; height: 4mm;"
+                style="top: -1.8mm; right: -1.8mm; width: 3.6mm; height: 3.6mm;"
               >
                 <svg viewBox="0 0 16 16" class="size-full overflow-visible">
-                  <line x1="8" y1="0" x2="8" y2="6" stroke="#999" stroke-width="0.5" />
-                  <line x1="10" y1="8" x2="16" y2="8" stroke="#999" stroke-width="0.5" />
+                  <line x1="8" y1="0" x2="8" y2="6" stroke="#888" stroke-width="0.5" />
+                  <line x1="10" y1="8" x2="16" y2="8" stroke="#888" stroke-width="0.5" />
                 </svg>
               </div>
-              <!-- Coin bas-gauche -->
               <div
                 class="absolute pointer-events-none"
-                style="bottom: -2mm; left: -2mm; width: 4mm; height: 4mm;"
+                style="bottom: -1.8mm; left: -1.8mm; width: 3.6mm; height: 3.6mm;"
               >
                 <svg viewBox="0 0 16 16" class="size-full overflow-visible">
-                  <line x1="8" y1="10" x2="8" y2="16" stroke="#999" stroke-width="0.5" />
-                  <line x1="0" y1="8" x2="6" y2="8" stroke="#999" stroke-width="0.5" />
+                  <line x1="8" y1="10" x2="8" y2="16" stroke="#888" stroke-width="0.5" />
+                  <line x1="0" y1="8" x2="6" y2="8" stroke="#888" stroke-width="0.5" />
                 </svg>
               </div>
-              <!-- Coin bas-droit -->
               <div
                 class="absolute pointer-events-none"
-                style="bottom: -2mm; right: -2mm; width: 4mm; height: 4mm;"
+                style="bottom: -1.8mm; right: -1.8mm; width: 3.6mm; height: 3.6mm;"
               >
                 <svg viewBox="0 0 16 16" class="size-full overflow-visible">
-                  <line x1="8" y1="10" x2="8" y2="16" stroke="#999" stroke-width="0.5" />
-                  <line x1="10" y1="8" x2="16" y2="8" stroke="#999" stroke-width="0.5" />
+                  <line x1="8" y1="10" x2="8" y2="16" stroke="#888" stroke-width="0.5" />
+                  <line x1="10" y1="8" x2="16" y2="8" stroke="#888" stroke-width="0.5" />
                 </svg>
               </div>
 
-              <!-- Visuel du sticker à l'échelle -->
+              <!-- Visuel du sticker à l'échelle exacte 100% de la case -->
               <img
                 src={item.sticker.image_path}
                 alt={item.sticker.name}
@@ -192,8 +219,8 @@
 
               <!-- Discret badge de commande pour identifier le sticker après découpe -->
               <span
-                class="absolute select-none font-mono text-[7px] text-zinc-400 font-semibold tracking-tighter"
-                style="bottom: 1mm; right: 1.5mm; line-height: 1;"
+                class="absolute select-none font-mono text-[6.5px] text-zinc-400 font-semibold tracking-tighter"
+                style="bottom: 0.6mm; right: 1mm; line-height: 1;"
               >
                 #{item.order_id}
               </span>
@@ -202,10 +229,10 @@
 
           <!-- Pied de page discret dans la marge inférieure -->
           <div
-            class="absolute text-[8px] tracking-wide text-zinc-300 font-mono select-none text-center"
-            style="bottom: 8mm; left: 12mm; right: 12mm;"
+            class="absolute text-[7px] tracking-wide text-zinc-300 font-mono select-none text-center"
+            style="bottom: 1.5mm; left: 4.5mm; right: 4.5mm;"
           >
-            Trait de coupe : suivre les repères en croix aux 4 angles · Imprimer à l'échelle 100% (sans ajustement)
+            Imprimer à l'échelle 100% (taille réelle, sans ajustement) · Télécharger le PDF natif pour un rognage auto exact à 6,0 cm
           </div>
         </section>
       <% end %>

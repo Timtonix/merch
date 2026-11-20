@@ -66,6 +66,42 @@ defmodule StickerShop.Catalog.ImageOptimizer do
   end
 
   @doc """
+  Résout le chemin physique sur disque d'une image de sticker (`/uploads/stickers/...` ou `/images/...`).
+  Retourne `{:ok, path}` si un fichier non vide existe, ou `:error` sinon.
+  """
+  def resolve_disk_path(image_path) when is_binary(image_path) do
+    cond do
+      String.starts_with?(image_path, "/uploads/stickers/") ->
+        filename = Path.basename(image_path)
+
+        case Enum.find(storage_dirs(), &valid_file?(Path.join(&1, filename))) do
+          nil -> :error
+          dir -> {:ok, Path.join(dir, filename)}
+        end
+
+      String.starts_with?(image_path, "/") ->
+        rel = String.trim_leading(image_path, "/")
+        priv_path = Path.join([:code.priv_dir(:sticker_shop), "static", rel])
+        dev_path = Path.expand(Path.join("priv/static", rel))
+
+        cond do
+          valid_file?(priv_path) -> {:ok, priv_path}
+          valid_file?(dev_path) -> {:ok, dev_path}
+          valid_file?(image_path) -> {:ok, image_path}
+          true -> :error
+        end
+
+      valid_file?(image_path) ->
+        {:ok, image_path}
+
+      true ->
+        :error
+    end
+  end
+
+  def resolve_disk_path(_), do: :error
+
+  @doc """
   Vérifie si la miniature WebP existe dans le dossier servi par `Plug.Static`
   (ou la synchronise depuis un autre dossier de stockage si disponible).
   """

@@ -29,6 +29,7 @@ defmodule StickerShopWeb.Router do
 
     live "/", OrderLive
     get "/print-sheet", PrintSheetController, :sheet
+    get "/print-sheet/pdf", PrintSheetController, :pdf
     post "/print-sheet/mark-printed", PrintSheetController, :mark_printed
   end
 

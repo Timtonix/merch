@@ -102,16 +102,24 @@
             </div>
           </div>
 
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <%= if @pending_stickers_count > 0 do %>
+              <.link
+                id="download-all-pdf-btn"
+                href={~p"/admin/print-sheet/pdf"}
+                class="inline-flex items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-5 py-3.5 text-sm font-semibold text-white shadow-md transition hover:bg-zinc-700 hover:shadow-lg dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                <.icon name="hero-arrow-down-tray" class="size-5" />
+                <span>Télécharger PDF ({@pending_stickers_count} stickers)</span>
+              </.link>
               <.link
                 id="print-all-btn"
                 href={~p"/admin/print-sheet"}
                 target="_blank"
-                class="inline-flex items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-6 py-3.5 text-sm font-semibold text-white shadow-md transition hover:bg-zinc-700 hover:shadow-lg dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                class="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
-                <.icon name="hero-printer" class="size-5" />
-                <span>Imprimer tout ({@pending_stickers_count} stickers)</span>
+                <.icon name="hero-printer" class="size-4" />
+                <span>Aperçu A4</span>
               </.link>
               <button
                 id="mark-all-printed-btn"
@@ -275,13 +283,23 @@
               </span>
 
               <.link
+                id={"download-order-#{order.id}-pdf-btn"}
+                href={~p"/admin/print-sheet/pdf?order_id=#{order.id}"}
+                class="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                title="Télécharger le PDF A4 (1:1 exact)"
+              >
+                <.icon name="hero-arrow-down-tray" class="size-3.5" />
+                <span>PDF</span>
+              </.link>
+
+              <.link
                 id={"print-order-#{order.id}-btn"}
                 href={~p"/admin/print-sheet?order_id=#{order.id}"}
                 target="_blank"
                 class="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
               >
                 <.icon name="hero-printer" class="size-3.5" />
-                <span>Imprimer cette commande</span>
+                <span>Aperçu</span>
               </.link>
 
               <div class="flex items-center gap-1">

@@ -486,7 +486,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:fulfilled_orders_count, length(fulfilled_orders))
     |> assign(:cancelled_orders_count, length(cancelled_orders))
     |> assign(:pending_stickers_count, pending_stickers_count)
-    |> assign(:estimated_pages, SheetPacker.estimate_pages(pending_stickers_count))
+    |> assign(:estimated_pages, SheetPacker.estimate_pages_for_orders(pending_orders))
   end
 
   defp refresh_all(socket) do

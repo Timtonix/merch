@@ -46,15 +46,52 @@ defmodule StickerShopWeb.Admin.PrintSheetControllerTest do
 
     html = response(conn, 200)
 
-    # Verifies A4 sheet markup
+    # Verifies A4 sheet markup (0 padding CSS + lien PDF natif)
     assert html =~ "sheet-page"
     assert html =~ "width: 210mm"
     assert html =~ "297mm"
     assert html =~ "12 STICKERS"
     assert html =~ "##{order1.id}"
     assert html =~ "##{order2.id}"
+    assert html =~ "download-pdf-btn"
+    assert html =~ "/admin/print-sheet/pdf"
+    assert html =~ "p-0 box-border"
+    refute html =~ "flex-col items-center justify-center p-1"
     assert html =~ "window.print()"
     assert html =~ "/images/stickers/phoenix.svg"
+  end
+
+  test "GET /admin/print-sheet/pdf requires authentication", %{conn: conn} do
+    conn = get(conn, ~p"/admin/print-sheet/pdf")
+    assert response(conn, 401)
+  end
+
+  test "GET /admin/print-sheet/pdf returns a downloadable A4 PDF binary", %{
+    conn: conn,
+    order1: order1
+  } do
+    conn =
+      conn
+      |> admin_conn()
+      |> get(~p"/admin/print-sheet/pdf")
+
+    assert conn.status == 200
+    assert get_resp_header(conn, "content-type") == ["application/pdf"]
+    assert [disposition] = get_resp_header(conn, "content-disposition")
+    assert disposition =~ "attachment;"
+    assert disposition =~ ".pdf"
+    assert String.starts_with?(conn.resp_body, "%PDF-1.4\n")
+
+    # Single order PDF
+    conn_single =
+      build_conn()
+      |> admin_conn()
+      |> get(~p"/admin/print-sheet/pdf?order_id=#{order1.id}")
+
+    assert conn_single.status == 200
+    assert [single_disp] = get_resp_header(conn_single, "content-disposition")
+    assert single_disp =~ "planche-commande-#{order1.id}-a4.pdf"
+    assert String.starts_with?(conn_single.resp_body, "%PDF-1.4\n")
   end
 
   test "GET /admin/print-sheet?order_id=ID renders a single order sheet", %{

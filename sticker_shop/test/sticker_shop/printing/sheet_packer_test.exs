@@ -213,4 +213,121 @@ defmodule StickerShop.Printing.SheetPackerTest do
     assert SheetPacker.estimate_pages(24) == 2
     assert SheetPacker.estimate_pages(25) == 3
   end
+
+  test "2D compact bin-packing mixes medium 10x10 and standard 6x6 on a single A4 sheet without overlap",
+       %{sticker_a: sticker_a, sticker_b: sticker_b} do
+    # 4 moyens 10x10 + 3 standards 6x6 -> tient sur 1 seule feuille A4 !
+    order1 = %Order{
+      id: 301,
+      customer_name: "Fanny",
+      order_items: [
+        %OrderItem{
+          quantity: 4,
+          sticker: sticker_a,
+          format: "medium_10x10",
+          width_mm: 100,
+          height_mm: 100
+        },
+        %OrderItem{
+          quantity: 3,
+          sticker: sticker_b,
+          format: "standard_6x6",
+          width_mm: 60,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed1 = SheetPacker.pack_orders([order1])
+    assert packed1.total_pages == 1
+    assert packed1.margin_x_mm == 4.0
+    assert packed1.margin_y_mm == 5.5
+    assert packed1.spacing_mm == 2.0
+    assert_no_overlaps_and_in_bounds(packed1)
+
+    # 2 moyens 10x10 + 9 standards 6x6 -> tient aussi sur 1 seule feuille A4 !
+    order2 = %Order{
+      id: 302,
+      customer_name: "Gael",
+      order_items: [
+        %OrderItem{
+          quantity: 2,
+          sticker: sticker_a,
+          format: "medium_10x10",
+          width_mm: 100,
+          height_mm: 100
+        },
+        %OrderItem{
+          quantity: 9,
+          sticker: sticker_b,
+          format: "standard_6x6",
+          width_mm: 60,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed2 = SheetPacker.pack_orders([order2])
+    assert packed2.total_pages == 1
+    assert hd(packed2.pages).items_count == 11
+    assert_no_overlaps_and_in_bounds(packed2)
+
+    # 1 grand 14x14 + 2 moyens 10x10 + 2 standards 6x6 -> tient sur 1 seule feuille A4 !
+    order3 = %Order{
+      id: 303,
+      customer_name: "Hugo",
+      order_items: [
+        %OrderItem{
+          quantity: 1,
+          sticker: sticker_a,
+          format: "large_14x14",
+          width_mm: 140,
+          height_mm: 140
+        },
+        %OrderItem{
+          quantity: 2,
+          sticker: sticker_a,
+          format: "medium_10x10",
+          width_mm: 100,
+          height_mm: 100
+        },
+        %OrderItem{
+          quantity: 2,
+          sticker: sticker_b,
+          format: "standard_6x6",
+          width_mm: 60,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed3 = SheetPacker.pack_orders([order3])
+    assert packed3.total_pages == 1
+    assert hd(packed3.pages).items_count == 5
+    assert_no_overlaps_and_in_bounds(packed3)
+  end
+
+  defp assert_no_overlaps_and_in_bounds(packed) do
+    for page <- packed.pages do
+      for item <- page.items do
+        assert item.x_mm >= packed.margin_x_mm - 0.01
+        assert item.y_mm >= packed.margin_y_mm - 0.01
+        assert item.x_mm + item.width_mm <= packed.page_width_mm - packed.margin_x_mm + 0.01
+        assert item.y_mm + item.height_mm <= packed.page_height_mm - packed.margin_y_mm + 0.01
+      end
+
+      indexed = Enum.with_index(page.items)
+
+      for {a, i} <- indexed, {b, j} <- indexed, i < j do
+        separated =
+          a.x_mm + a.width_mm <= b.x_mm + 0.01 or
+            b.x_mm + b.width_mm <= a.x_mm + 0.01 or
+            a.y_mm + a.height_mm <= b.y_mm + 0.01 or
+            b.y_mm + b.height_mm <= a.y_mm + 0.01
+
+        assert separated,
+               "Overlap detected between #{inspect(a)} and #{inspect(b)}"
+      end
+    end
+  end
 end
