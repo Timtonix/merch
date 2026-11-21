@@ -5,7 +5,7 @@ defmodule StickerShop.Catalog do
 
   import Ecto.Query, warn: false
   alias StickerShop.Repo
-  alias StickerShop.Catalog.{Category, Sticker}
+  alias StickerShop.Catalog.{BonusSticker, Category, Sticker}
 
   # --- Stickers ---
 
@@ -161,6 +161,44 @@ defmodule StickerShop.Catalog do
         {:error, changeset} -> Repo.rollback(changeset)
       end
     end)
+  end
+
+  # --- Bonus Stickers (remplissage marges A4) ---
+
+  def list_bonus_stickers do
+    Repo.all(from b in BonusSticker, order_by: [asc: b.inserted_at, asc: b.id])
+  end
+
+  def list_active_bonus_stickers do
+    Repo.all(
+      from b in BonusSticker,
+        where: b.active == true,
+        order_by: [asc: b.inserted_at, asc: b.id]
+    )
+  end
+
+  def get_bonus_sticker!(id), do: Repo.get!(BonusSticker, id)
+
+  def get_bonus_sticker(id), do: Repo.get(BonusSticker, id)
+
+  def create_bonus_sticker(attrs) do
+    %BonusSticker{}
+    |> BonusSticker.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def update_bonus_sticker(%BonusSticker{} = bonus_sticker, attrs) do
+    bonus_sticker
+    |> BonusSticker.changeset(attrs)
+    |> Repo.update()
+  end
+
+  def toggle_bonus_sticker_active(%BonusSticker{} = bonus_sticker) do
+    update_bonus_sticker(bonus_sticker, %{active: !bonus_sticker.active})
+  end
+
+  def delete_bonus_sticker(%BonusSticker{} = bonus_sticker) do
+    Repo.delete(bonus_sticker)
   end
 
   # --- Thumbnails & Formatting ---

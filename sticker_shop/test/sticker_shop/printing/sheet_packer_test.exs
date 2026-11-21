@@ -307,6 +307,116 @@ defmodule StickerShop.Printing.SheetPackerTest do
     assert_no_overlaps_and_in_bounds(packed3)
   end
 
+  test "fill_bonus fills wasted bottom space ONLY on full pages and rotates multiple bonus stickers",
+       %{sticker_a: sticker_a, sticker_b: sticker_b} do
+    insantifa = %{
+      id: 1,
+      name: "Insantifa",
+      image_path: "/images/insantifa.png",
+      width_mm: 80,
+      height_mm: 18,
+      active: true
+    }
+
+    mini = %{
+      id: 2,
+      name: "Mini Bonus",
+      image_path: "/images/stickers/phoenix.svg",
+      width_mm: 35,
+      height_mm: 35,
+      active: true
+    }
+
+    # 1. 15 standards = Page 1 pleine (12) + Page 2 partielle (3)
+    order_15 = %Order{
+      id: 401,
+      customer_name: "Ines",
+      order_items: [%OrderItem{quantity: 15, sticker: sticker_a, format: "standard_6x6"}]
+    }
+
+    packed =
+      SheetPacker.pack_orders([order_15], fill_bonus: true, bonus_stickers: [insantifa])
+
+    assert packed.total_items == 15
+    assert packed.bonus_items_count == 4
+    [page1, page2] = packed.pages
+
+    # Page 1 (pleine) : 12 commandés + 4 bonus 80x18 mm
+    assert page1.items_count == 12
+    assert page1.bonus_count == 4
+    assert length(page1.items) == 16
+
+    # Page 2 (partielle, 3 stickers) : 0 bonus pour ne pas gaspiller le bas vierge !
+    assert page2.items_count == 3
+    assert page2.bonus_count == 0
+    assert_no_overlaps_and_in_bounds(packed)
+
+    # 2. Rotation entre 2 bonus actifs sur une page pleine de 12 stickers
+    order_12 = %Order{
+      id: 402,
+      customer_name: "Jules",
+      order_items: [%OrderItem{quantity: 12, sticker: sticker_a, format: "standard_6x6"}]
+    }
+
+    packed_rot =
+      SheetPacker.pack_orders([order_12], fill_bonus: true, bonus_stickers: [insantifa, mini])
+
+    [rot_page] = packed_rot.pages
+    bonus_names = rot_page.items |> Enum.filter(& &1.bonus?) |> Enum.map(& &1.sticker.name)
+    assert "Insantifa" in bonus_names
+    assert "Mini Bonus" in bonus_names
+    assert_no_overlaps_and_in_bounds(packed_rot)
+
+    # 3. Page mixte pleine (4 moyens 10x10 + 3 standards 6x6) -> +2 bonus 80x18 mm en bas
+    order_mixed = %Order{
+      id: 403,
+      customer_name: "Kenza",
+      order_items: [
+        %OrderItem{
+          quantity: 4,
+          sticker: sticker_a,
+          format: "medium_10x10",
+          width_mm: 100,
+          height_mm: 100
+        },
+        %OrderItem{
+          quantity: 3,
+          sticker: sticker_b,
+          format: "standard_6x6",
+          width_mm: 60,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed_mixed =
+      SheetPacker.pack_orders([order_mixed], fill_bonus: true, bonus_stickers: [insantifa])
+
+    assert packed_mixed.total_pages == 1
+    assert packed_mixed.bonus_items_count == 2
+    assert_no_overlaps_and_in_bounds(packed_mixed)
+
+    # 4. Poster A4 -> 0 bonus
+    order_poster = %Order{
+      id: 404,
+      customer_name: "Leo",
+      order_items: [
+        %OrderItem{
+          quantity: 1,
+          sticker: sticker_a,
+          format: "poster_a4",
+          width_mm: 190,
+          height_mm: 270
+        }
+      ]
+    }
+
+    packed_poster =
+      SheetPacker.pack_orders([order_poster], fill_bonus: true, bonus_stickers: [insantifa])
+
+    assert packed_poster.bonus_items_count == 0
+  end
+
   defp assert_no_overlaps_and_in_bounds(packed) do
     for page <- packed.pages do
       for item <- page.items do

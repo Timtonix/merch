@@ -151,6 +151,29 @@ defmodule StickerShop.CatalogTest do
       assert Catalog.thumbnail_path("/images/stickers/phoenix.svg") ==
                "/images/stickers/phoenix.svg"
     end
+
+    test "supports bonus_stickers CRUD for A4 margin filling" do
+      # La migration crée automatiquement le sticker bonus par défaut "Insantifa"
+      assert Enum.any?(Catalog.list_bonus_stickers(), &(&1.name == "Insantifa"))
+
+      {:ok, bonus} =
+        Catalog.create_bonus_sticker(%{
+          name: "Mini QR",
+          image_path: "/images/insantifa.png",
+          width_mm: 35,
+          height_mm: 35
+        })
+
+      assert bonus.active == true
+      assert Enum.any?(Catalog.list_active_bonus_stickers(), &(&1.id == bonus.id))
+
+      {:ok, disabled} = Catalog.toggle_bonus_sticker_active(bonus)
+      assert disabled.active == false
+      refute Enum.any?(Catalog.list_active_bonus_stickers(), &(&1.id == bonus.id))
+
+      assert {:ok, _} = Catalog.delete_bonus_sticker(disabled)
+      assert is_nil(Catalog.get_bonus_sticker(bonus.id))
+    end
   end
 
   describe "formats" do

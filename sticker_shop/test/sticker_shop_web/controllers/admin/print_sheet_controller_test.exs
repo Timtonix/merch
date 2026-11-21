@@ -59,6 +59,20 @@ defmodule StickerShopWeb.Admin.PrintSheetControllerTest do
     refute html =~ "flex-col items-center justify-center p-1"
     assert html =~ "window.print()"
     assert html =~ "/images/stickers/phoenix.svg"
+    # Bonus actifs par défaut sur une feuille pleine de 12 stickers
+    assert html =~ "toggle-bonus-btn"
+    assert html =~ "/images/insantifa.png"
+    assert html =~ "(+4 BONUS)"
+
+    # Désactivation des bonus via ?bonus=false
+    conn_no_bonus =
+      build_conn()
+      |> admin_conn()
+      |> get(~p"/admin/print-sheet?bonus=false")
+
+    html_no_bonus = response(conn_no_bonus, 200)
+    refute html_no_bonus =~ "/images/insantifa.png"
+    refute html_no_bonus =~ "BONUS)"
   end
 
   test "GET /admin/print-sheet/pdf requires authentication", %{conn: conn} do

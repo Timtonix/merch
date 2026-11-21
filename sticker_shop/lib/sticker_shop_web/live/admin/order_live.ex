@@ -24,9 +24,16 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
       |> assign(:stickers, Catalog.list_stickers())
+      |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
       |> assign_new_sticker_form(%{})
       |> assign_new_category_form(%{})
+      |> assign_new_bonus_form(%{})
       |> allow_upload(:sticker_image,
+        accept: ~w(.svg .png .jpg .jpeg .webp),
+        max_entries: 1,
+        max_file_size: 15_000_000
+      )
+      |> allow_upload(:bonus_image,
         accept: ~w(.svg .png .jpg .jpeg .webp),
         max_entries: 1,
         max_file_size: 15_000_000
@@ -230,6 +237,110 @@ defmodule StickerShopWeb.Admin.OrderLive do
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Catégorie introuvable.")}
+    end
+  end
+
+  # --- Gestion des Stickers Bonus (remplissage marges A4) ---
+
+  def handle_event("validate_bonus", %{"new_bonus" => params}, socket) do
+    {:noreply, assign_new_bonus_form(socket, params)}
+  end
+
+  def handle_event("cancel_bonus_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :bonus_image, ref)}
+  end
+
+  def handle_event("save_bonus_sticker", %{"new_bonus" => params}, socket) do
+    uploaded_files =
+      consume_uploaded_entries(socket, :bonus_image, fn %{path: path}, entry ->
+        ext = Path.extname(entry.client_name) |> String.downcase()
+        timestamp = System.system_time(:millisecond)
+        random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+        clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+        filename = "bonus_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+        ImageOptimizer.save_uploaded_sticker(path, filename)
+      end)
+
+    image_path = List.first(uploaded_files)
+
+    with name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
+         {width_mm, ""} <- Integer.parse(params["width_mm"] || "80"),
+         {height_mm, ""} <- Integer.parse(params["height_mm"] || "18"),
+         true <- not is_nil(image_path) do
+      attrs = %{
+        name: name,
+        image_path: image_path,
+        width_mm: width_mm,
+        height_mm: height_mm,
+        active: true
+      }
+
+      case Catalog.create_bonus_sticker(attrs) do
+        {:ok, created} ->
+          {:noreply,
+           socket
+           |> put_flash(
+             :info,
+             "Sticker bonus « #{created.name} » (#{created.width_mm}×#{created.height_mm} mm) ajouté !"
+           )
+           |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
+           |> assign_new_bonus_form(%{})}
+
+        {:error, _changeset} ->
+          remove_uploaded_file(image_path)
+
+          {:noreply,
+           socket
+           |> put_flash(:error, "Vérifie le nom et les dimensions (entre 10 et 200 mm).")
+           |> assign_new_bonus_form(params)}
+      end
+    else
+      false ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Merci de téléverser une image pour le sticker bonus.")
+         |> assign_new_bonus_form(params)}
+
+      _ ->
+        remove_uploaded_file(image_path)
+
+        {:noreply,
+         socket
+         |> put_flash(:error, "Vérifie les informations du sticker bonus (nom et dimensions).")
+         |> assign_new_bonus_form(params)}
+    end
+  end
+
+  def handle_event("toggle_bonus_sticker", %{"id" => raw_id}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         bonus when not is_nil(bonus) <- Catalog.get_bonus_sticker(id),
+         {:ok, updated} <- Catalog.toggle_bonus_sticker_active(bonus) do
+      status_label = if updated.active, do: "activé", else: "désactivé"
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Sticker bonus « #{updated.name} » #{status_label}.")
+       |> assign(:bonus_stickers, Catalog.list_bonus_stickers())}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de modifier ce sticker bonus.")}
+    end
+  end
+
+  def handle_event("delete_bonus_sticker", %{"id" => raw_id}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         bonus when not is_nil(bonus) <- Catalog.get_bonus_sticker(id),
+         {:ok, deleted} <- Catalog.delete_bonus_sticker(bonus) do
+      remove_uploaded_file(deleted.image_path)
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Sticker bonus « #{deleted.name} » supprimé.")
+       |> assign(:bonus_stickers, Catalog.list_bonus_stickers())}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Sticker bonus introuvable.")}
     end
   end
 
@@ -469,6 +580,17 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
     form_params = Map.merge(default_params, params)
     assign(socket, :new_category_form, to_form(form_params, as: :new_category))
+  end
+
+  defp assign_new_bonus_form(socket, params) do
+    default_params = %{
+      "name" => "",
+      "width_mm" => "80",
+      "height_mm" => "18"
+    }
+
+    form_params = Map.merge(default_params, params)
+    assign(socket, :new_bonus_form, to_form(form_params, as: :new_bonus))
   end
 
   defp refresh_stats(socket) do

@@ -1,18 +1,28 @@
 defmodule StickerShopWeb.Admin.PrintSheetController do
   use StickerShopWeb, :controller
 
+  alias StickerShop.Catalog
   alias StickerShop.Orders
   alias StickerShop.Printing.{PdfGenerator, SheetPacker}
 
   def sheet(conn, params) do
     {orders, order_id_param} = load_orders(params)
-    packed = SheetPacker.pack_orders(orders)
+    fill_bonus = parse_bonus_param(params)
+    bonus_stickers = if fill_bonus, do: Catalog.list_active_bonus_stickers(), else: []
+
+    packed =
+      SheetPacker.pack_orders(orders,
+        fill_bonus: fill_bonus,
+        bonus_stickers: bonus_stickers
+      )
 
     conn
     |> put_layout(false)
     |> render(:sheet,
       orders: orders,
       packed: packed,
+      fill_bonus: fill_bonus,
+      has_active_bonus: Catalog.list_active_bonus_stickers() != [],
       order_id_param: order_id_param,
       order_ids: Enum.map(orders, & &1.id)
     )
@@ -20,7 +30,15 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
 
   def pdf(conn, params) do
     {orders, order_id_param} = load_orders(params)
-    packed = SheetPacker.pack_orders(orders)
+    fill_bonus = parse_bonus_param(params)
+    bonus_stickers = if fill_bonus, do: Catalog.list_active_bonus_stickers(), else: []
+
+    packed =
+      SheetPacker.pack_orders(orders,
+        fill_bonus: fill_bonus,
+        bonus_stickers: bonus_stickers
+      )
+
     {:ok, pdf_binary} = PdfGenerator.generate(packed, orders)
 
     filename =
@@ -60,6 +78,10 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
         |> put_flash(:info, "#{count} commande(s) marquée(s) comme imprimée(s).")
         |> redirect(to: ~p"/admin")
     end
+  end
+
+  defp parse_bonus_param(params) do
+    params["bonus"] not in ["false", "0"]
   end
 
   defp load_orders(params) do

@@ -44,10 +44,18 @@
     </style>
   </head>
   <body class="min-h-screen text-zinc-900 antialiased">
+    <% bonus_query_val = if @fill_bonus, do: "true", else: "false" %>
+    <% toggle_bonus_val = if @fill_bonus, do: "false", else: "true" %>
+
     <% pdf_href =
       if @order_id_param,
-        do: ~p"/admin/print-sheet/pdf?order_id=#{@order_id_param}",
-        else: ~p"/admin/print-sheet/pdf" %>
+        do: ~p"/admin/print-sheet/pdf?order_id=#{@order_id_param}&bonus=#{bonus_query_val}",
+        else: ~p"/admin/print-sheet/pdf?bonus=#{bonus_query_val}" %>
+
+    <% toggle_bonus_href =
+      if @order_id_param,
+        do: ~p"/admin/print-sheet?order_id=#{@order_id_param}&bonus=#{toggle_bonus_val}",
+        else: ~p"/admin/print-sheet?bonus=#{toggle_bonus_val}" %>
 
     <!-- Barre de contrôle supérieure (masquée lors de l'impression physique) -->
     <header class="no-print sticky top-0 z-50 border-b border-zinc-200 bg-white/95 px-6 py-4 backdrop-blur shadow-sm dark:border-zinc-800 dark:bg-zinc-900/95">
@@ -62,6 +70,11 @@
           <div>
             <h1 class="text-sm font-bold text-zinc-900 dark:text-zinc-100">
               Planche d'imposition A4 · {length(@orders)} commande(s) · {@packed.total_items} stickers
+              <%= if @packed.bonus_items_count > 0 do %>
+                <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                  +{@packed.bonus_items_count} bonus
+                </span>
+              <% end %>
             </h1>
             <p class="text-xs text-zinc-500">
               Format A4 (210×297 mm) · {@packed.total_pages} page(s) · Marges {@packed.margin_x_mm}/{@packed.margin_y_mm} mm · Espacement {@packed.spacing_mm} mm · Auto-trim PNG 6,0 cm exacts en PDF
@@ -70,6 +83,24 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
+          <%= if @has_active_bonus do %>
+            <.link
+              id="toggle-bonus-btn"
+              href={toggle_bonus_href}
+              class={[
+                "inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-sm transition",
+                if(@fill_bonus,
+                  do:
+                    "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+                  else:
+                    "border-zinc-300 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                )
+              ]}
+            >
+              <span>Bonus marges : {if @fill_bonus, do: "Activés", else: "Désactivés"}</span>
+            </.link>
+          <% end %>
+
           <%= if @packed.total_items > 0 do %>
             <.link
               id="download-pdf-btn"
@@ -151,7 +182,14 @@
             class="absolute text-[7px] tracking-wide text-zinc-400 font-mono select-none"
             style="top: 1.5mm; left: 4.5mm; right: 4.5mm; display: flex; align-items: center; justify-content: space-between;"
           >
-            <span>PLANCHE A4 · FEUILLE {page.page_number}/{page.total_pages} · {page.items_count} STICKERS</span>
+            <span>
+              PLANCHE A4 · FEUILLE {page.page_number}/{page.total_pages} · {page.items_count} STICKERS{if page.bonus_count >
+                                                                                                            0,
+                                                                                                          do:
+                                                                                                            " (+#{page.bonus_count} BONUS)",
+                                                                                                          else:
+                                                                                                            ""}
+            </span>
             <span class="inline-flex flex-col items-center">
               <span style="display: block; width: 50mm; height: 1.4mm; border-bottom: 0.45pt solid #888; border-left: 0.45pt solid #888; border-right: 0.45pt solid #888;"></span>
               <span style="font-size: 5.5px; line-height: 1.2;">50 mm · Échelle 100%</span>
@@ -217,13 +255,15 @@
                 class="size-full object-contain pointer-events-none select-none"
               />
 
-              <!-- Discret badge de commande pour identifier le sticker après découpe -->
-              <span
-                class="absolute select-none font-mono text-[6.5px] text-zinc-400 font-semibold tracking-tighter"
-                style="bottom: 0.6mm; right: 1mm; line-height: 1;"
-              >
-                #{item.order_id}
-              </span>
+              <!-- Discret badge de commande (uniquement pour les stickers commandés, pas les bonus) -->
+              <%= if item.order_id do %>
+                <span
+                  class="absolute select-none font-mono text-[6.5px] text-zinc-400 font-semibold tracking-tighter"
+                  style="bottom: 0.6mm; right: 1mm; line-height: 1;"
+                >
+                  #{item.order_id}
+                </span>
+              <% end %>
             </div>
           <% end %>
 

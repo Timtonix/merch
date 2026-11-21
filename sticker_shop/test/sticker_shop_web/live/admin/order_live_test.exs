@@ -288,4 +288,51 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     refute has_element?(view, "#admin-category-collectif")
     assert Catalog.get_sticker!(sticker.id).category == "general"
   end
+
+  test "uploads, toggles and deletes a bonus sticker from admin catalog tab", %{conn: conn} do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    view |> element("#tab-stickers-btn") |> render_click()
+    assert has_element?(view, "#bonus-stickers-card")
+    assert render(view) =~ "Insantifa"
+
+    image =
+      file_input(view, "#new-bonus-sticker-form", :bonus_image, [
+        %{
+          name: "mini_bonus.png",
+          content: @valid_png_binary,
+          type: "image/png"
+        }
+      ])
+
+    render_upload(image, "mini_bonus.png")
+
+    view
+    |> form("#new-bonus-sticker-form",
+      new_bonus: %{
+        "name" => "Mini Bandeau Test",
+        "width_mm" => "70",
+        "height_mm" => "20"
+      }
+    )
+    |> render_submit()
+
+    assert render(view) =~ "Mini Bandeau Test"
+
+    assert [created] =
+             Catalog.list_bonus_stickers() |> Enum.filter(&(&1.name == "Mini Bandeau Test"))
+
+    assert created.width_mm == 70
+    assert created.height_mm == 20
+    assert created.active == true
+
+    # Toggle actif -> inactif
+    view |> element("#toggle-bonus-#{created.id}") |> render_click()
+    assert Catalog.get_bonus_sticker!(created.id).active == false
+
+    # Suppression
+    view |> element("#delete-bonus-#{created.id}") |> render_click()
+    assert is_nil(Catalog.get_bonus_sticker(created.id))
+  end
 end

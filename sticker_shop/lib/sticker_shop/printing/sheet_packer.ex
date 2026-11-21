@@ -4,11 +4,9 @@ defmodule StickerShop.Printing.SheetPacker do
   commandes sur des planches A4 standards (210 × 297 mm) avec marges minimales (4 mm / 5,5 mm)
   et espacement inter-stickers réduit (2 mm).
 
-  Mélange intelligemment tous les formats sur les mêmes pages A4 pour éliminer le gaspillage :
-  - Standard 6×6 cm (jusqu'à 12 par feuille A4)
-  - Moyen 10×10 cm (4 moyens + 3 standards 6×6 cm sur 1 feuille, ou 2 moyens + 9 standards !)
-  - Grand 14×14 cm (1 grand + 8 standards 6×6 cm, ou 1 grand + 2 moyens + 2 standards sur 1 feuille !)
-  - Pleine page A4 19×27 cm (1 poster par feuille A4 dédiée)
+  Mélange intelligemment tous les formats sur les mêmes pages A4 pour éliminer le gaspillage,
+  et peut combler automatiquement les espaces perdus des feuilles pleines avec des stickers bonus
+  (ex. `insantifa.png` en 80 × 18 mm, ou plusieurs stickers bonus en rotation automatique).
   """
 
   alias StickerShop.Catalog.Formats
@@ -18,11 +16,18 @@ defmodule StickerShop.Printing.SheetPacker do
   @margin_x_mm 4.0
   @margin_y_mm 5.5
   @default_spacing_mm 2.0
+  @standard_slot_mm 60.0
   @epsilon 1.0e-6
 
   @doc """
   Prend une liste de commandes (avec `order_items` et leurs `stickers` préchargés)
   et retourne la structure des pages d'imposition A4 prêtes pour l'impression et le PDF.
+
+  Options :
+  - `:fill_bonus` (`boolean`, défaut `false`) : comble les espaces perdus des feuilles pleines
+    avec les stickers bonus actifs.
+  - `:bonus_stickers` (`list`) : liste de `%BonusSticker{}` ou maps (`name`, `image_path`,
+    `width_mm`, `height_mm`) à placer en alternance sur les espaces perdus.
   """
   def pack_orders(orders, opts \\ []) when is_list(orders) do
     flattened_items =
@@ -42,7 +47,8 @@ defmodule StickerShop.Printing.SheetPacker do
               sticker: item.sticker,
               format: format_id,
               width_mm: width_mm * 1.0,
-              height_mm: height_mm * 1.0
+              height_mm: height_mm * 1.0,
+              bonus?: false
             }
           end
         end)
@@ -58,6 +64,8 @@ defmodule StickerShop.Printing.SheetPacker do
     margin_x_mm = Keyword.get(opts, :margin_x_mm, @margin_x_mm) * 1.0
     margin_y_mm = Keyword.get(opts, :margin_y_mm, @margin_y_mm) * 1.0
     spacing_mm = Keyword.get(opts, :spacing_mm, @default_spacing_mm) * 1.0
+    fill_bonus? = Keyword.get(opts, :fill_bonus, false)
+    bonus_stickers = Keyword.get(opts, :bonus_stickers, [])
 
     if items == [] do
       %{
@@ -67,6 +75,7 @@ defmodule StickerShop.Printing.SheetPacker do
         margin_y_mm: margin_y_mm,
         spacing_mm: spacing_mm,
         total_items: 0,
+        bonus_items_count: 0,
         total_pages: 0,
         pages: []
       }
@@ -82,13 +91,23 @@ defmodule StickerShop.Printing.SheetPacker do
           |> Map.put(:format, format_id)
           |> Map.put(:width_mm, w)
           |> Map.put(:height_mm, h)
+          |> Map.put_new(:bonus?, false)
         end)
 
       {posters, packable} =
         Enum.split_with(normalized_items, &(&1.format == "poster_a4"))
 
       poster_pages = build_poster_pages(posters)
-      packed_pages = pack_2d_pages(packable, margin_x_mm, margin_y_mm, spacing_mm)
+
+      packed_pages =
+        pack_2d_pages(
+          packable,
+          margin_x_mm,
+          margin_y_mm,
+          spacing_mm,
+          fill_bonus?,
+          bonus_stickers
+        )
 
       all_pages = poster_pages ++ packed_pages
       total_pages = length(all_pages)
@@ -100,6 +119,8 @@ defmodule StickerShop.Printing.SheetPacker do
           %{page | page_number: page_num, total_pages: total_pages}
         end)
 
+      total_bonus = Enum.reduce(final_pages, 0, &(&1.bonus_count + &2))
+
       %{
         page_width_mm: @page_width_mm,
         page_height_mm: @page_height_mm,
@@ -107,13 +128,14 @@ defmodule StickerShop.Printing.SheetPacker do
         margin_y_mm: margin_y_mm,
         spacing_mm: spacing_mm,
         total_items: length(items),
+        bonus_items_count: total_bonus,
         total_pages: total_pages,
         pages: final_pages
       }
     end
   end
 
-  # Pages dédiées pour posters A4 (1 par page centrée)
+  # Pages dédiées pour posters A4 (1 par page centrée, jamais de bonus)
   defp build_poster_pages(posters) do
     Enum.map(posters, fn item ->
       w = min(item.width_mm, @page_width_mm - 2.0 * @margin_x_mm)
@@ -127,7 +149,8 @@ defmodule StickerShop.Printing.SheetPacker do
           x_mm: x,
           y_mm: y,
           width_mm: w,
-          height_mm: h
+          height_mm: h,
+          bonus?: false
         })
 
       %{
@@ -135,15 +158,16 @@ defmodule StickerShop.Printing.SheetPacker do
         total_pages: 0,
         items: [positioned_item],
         items_count: 1,
+        bonus_count: 0,
         layout_type: :poster_a4
       }
     end)
   end
 
   # Bin-Packing 2D MaxRects (First-Fit Decreasing par aire décroissante)
-  defp pack_2d_pages([], _margin_x, _margin_y, _spacing), do: []
+  defp pack_2d_pages([], _margin_x, _margin_y, _spacing, _fill_bonus?, _bonus_stickers), do: []
 
-  defp pack_2d_pages(items, margin_x, margin_y, spacing) do
+  defp pack_2d_pages(items, margin_x, margin_y, spacing, fill_bonus?, bonus_stickers) do
     usable_w = @page_width_mm - 2.0 * margin_x
     usable_h = @page_height_mm - 2.0 * margin_y
 
@@ -164,7 +188,6 @@ defmodule StickerShop.Printing.SheetPacker do
 
     bins =
       Enum.reduce(sorted_items, [], fn item, acc_bins ->
-        # Clamp de sécurité si un item personnalisé dépasse la zone imprimable
         clamped_w = min(item.width_mm, usable_w)
         clamped_h = min(item.height_mm, usable_h)
         item = %{item | width_mm: clamped_w, height_mm: clamped_h}
@@ -182,22 +205,109 @@ defmodule StickerShop.Printing.SheetPacker do
         end
       end)
 
-    Enum.map(bins, fn bin ->
-      centered_items =
-        bin.items
-        |> Enum.reverse()
-        |> center_horizontally(margin_x)
+    # Remplissage optionnel des espaces perdus sur les feuilles PLEINES uniquement
+    normalized_bonuses = normalize_bonus_stickers(bonus_stickers, usable_w, usable_h)
+
+    {final_bins, _rotation_idx} =
+      Enum.map_reduce(bins, 0, fn bin, rot_idx ->
+        if fill_bonus? and normalized_bonuses != [] and page_full_for_standard?(bin, spacing) do
+          fill_bin_with_bonuses(bin, normalized_bonuses, spacing, rot_idx)
+        else
+          {bin, rot_idx}
+        end
+      end)
+
+    Enum.map(final_bins, fn bin ->
+      raw_items = Enum.reverse(bin.items)
+      {bonus_items, ordered_items} = Enum.split_with(raw_items, &Map.get(&1, :bonus?, false))
+
+      final_items =
+        center_page_items(ordered_items, bonus_items, margin_x)
         |> Enum.with_index(1)
         |> Enum.map(fn {item, idx} -> Map.put(item, :index, idx) end)
 
       %{
         page_number: 0,
         total_pages: 0,
-        items: centered_items,
-        items_count: length(centered_items),
-        layout_type: infer_layout_type(centered_items)
+        items: final_items,
+        items_count: length(ordered_items),
+        bonus_count: length(bonus_items),
+        layout_type: infer_layout_type(ordered_items)
       }
     end)
+  end
+
+  defp normalize_bonus_stickers(bonus_stickers, usable_w, usable_h)
+       when is_list(bonus_stickers) do
+    bonus_stickers
+    |> Enum.filter(fn b ->
+      is_map(b) and is_binary(Map.get(b, :image_path)) and Map.get(b, :active, true)
+    end)
+    |> Enum.map(fn b ->
+      w = min((Map.get(b, :width_mm) || 80) * 1.0, usable_w)
+      h = min((Map.get(b, :height_mm) || 18) * 1.0, usable_h)
+
+      %{
+        order_id: nil,
+        customer_name: nil,
+        sticker: %{
+          id: Map.get(b, :id),
+          name: Map.get(b, :name) || "Bonus",
+          image_path: Map.get(b, :image_path),
+          width_mm: round(w),
+          height_mm: round(h)
+        },
+        format: "bonus_filler",
+        width_mm: w,
+        height_mm: h,
+        bonus?: true
+      }
+    end)
+  end
+
+  defp normalize_bonus_stickers(_, _, _), do: []
+
+  # Une page est considérée "pleine" (espaces restants perdus) lorsqu'aucun sticker
+  # standard 6×6 cm supplémentaire ne peut tenir dans les rectangles libres restants.
+  defp page_full_for_standard?(%{free_rects: free_rects}, spacing) do
+    std_foot = @standard_slot_mm + spacing
+
+    not Enum.any?(free_rects, fn r ->
+      r.w + @epsilon >= std_foot and r.h + @epsilon >= std_foot
+    end)
+  end
+
+  # Place des stickers bonus en alternance (round-robin) dans tous les rectangles libres restants
+  defp fill_bin_with_bonuses(bin, bonuses, spacing, rot_idx) do
+    count = length(bonuses)
+
+    case try_place_next_bonus(bin, bonuses, count, rot_idx, 0, spacing) do
+      {:ok, updated_bin, next_rot_idx} ->
+        fill_bin_with_bonuses(updated_bin, bonuses, spacing, next_rot_idx)
+
+      :no_fit ->
+        {bin, rot_idx}
+    end
+  end
+
+  defp try_place_next_bonus(_bin, _bonuses, count, _rot_idx, tried, _spacing)
+       when tried >= count do
+    :no_fit
+  end
+
+  defp try_place_next_bonus(bin, bonuses, count, rot_idx, tried, spacing) do
+    idx = rem(rot_idx + tried, count)
+    bonus = Enum.at(bonuses, idx)
+    fw = bonus.width_mm + spacing
+    fh = bonus.height_mm + spacing
+
+    case place_in_bin(bin, bonus, fw, fh) do
+      {:ok, updated_bin} ->
+        {:ok, updated_bin, rem(idx + 1, count)}
+
+      :no_fit ->
+        try_place_next_bonus(bin, bonuses, count, rot_idx, tried + 1, spacing)
+    end
   end
 
   defp insert_into_existing_bins([], _item, _fw, _fh), do: :no_fit
@@ -253,30 +363,10 @@ defmodule StickerShop.Printing.SheetPacker do
   defp split_free_rect(free, used) do
     if rects_intersect?(free, used) do
       []
-      |> maybe_add_rect(
-        free.x,
-        free.y,
-        free.w,
-        used.y - free.y
-      )
-      |> maybe_add_rect(
-        free.x,
-        used.y + used.h,
-        free.w,
-        free.y + free.h - (used.y + used.h)
-      )
-      |> maybe_add_rect(
-        free.x,
-        free.y,
-        used.x - free.x,
-        free.h
-      )
-      |> maybe_add_rect(
-        used.x + used.w,
-        free.y,
-        free.x + free.w - (used.x + used.w),
-        free.h
-      )
+      |> maybe_add_rect(free.x, free.y, free.w, used.y - free.y)
+      |> maybe_add_rect(free.x, used.y + used.h, free.w, free.y + free.h - (used.y + used.h))
+      |> maybe_add_rect(free.x, free.y, used.x - free.x, free.h)
+      |> maybe_add_rect(used.x + used.w, free.y, free.x + free.w - (used.x + used.w), free.h)
     else
       [free]
     end
@@ -314,8 +404,34 @@ defmodule StickerShop.Printing.SheetPacker do
       inner.y + inner.h <= outer.y + outer.h + @epsilon
   end
 
-  # Centre horizontalement l'ensemble des stickers placés sur la page A4
-  # tout en garantissant toujours >= margin_x de marge gauche/droite
+  # Centre horizontalement les stickers commandés et les stickers bonus (séparément si dans
+  # des bandes horizontales distinctes sans chevauchement, sinon ensemble en bloc).
+  defp center_page_items(ordered_items, [], margin_x) do
+    center_horizontally(ordered_items, margin_x)
+  end
+
+  defp center_page_items(ordered_items, bonus_items, margin_x) do
+    centered_ordered = center_horizontally(ordered_items, margin_x)
+    centered_bonus = center_horizontally(bonus_items, margin_x)
+
+    if groups_separated?(centered_ordered, centered_bonus) do
+      centered_ordered ++ centered_bonus
+    else
+      center_horizontally(ordered_items ++ bonus_items, margin_x)
+    end
+  end
+
+  defp groups_separated?(group_a, group_b) do
+    Enum.all?(group_a, fn a ->
+      Enum.all?(group_b, fn b ->
+        a.x_mm + a.width_mm <= b.x_mm + @epsilon or
+          b.x_mm + b.width_mm <= a.x_mm + @epsilon or
+          a.y_mm + a.height_mm <= b.y_mm + @epsilon or
+          b.y_mm + b.height_mm <= a.y_mm + @epsilon
+      end)
+    end)
+  end
+
   defp center_horizontally([], _margin_x), do: []
 
   defp center_horizontally(items, margin_x) do

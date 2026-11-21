@@ -302,8 +302,11 @@ defmodule StickerShop.Printing.PdfGenerator do
     text_y = mm_to_pt(page_h_mm - 3.6)
     left_x = mm_to_pt(4.5)
 
+    bonus_count = Map.get(page, :bonus_count, 0)
+    bonus_suffix = if bonus_count > 0, do: " (+#{bonus_count} BONUS)", else: ""
+
     left_text =
-      "PLANCHE A4 - PAGE #{page.page_number}/#{page.total_pages} - #{page.items_count} STICKER(S)"
+      "PLANCHE A4 - PAGE #{page.page_number}/#{page.total_pages} - #{page.items_count} STICKER(S)#{bonus_suffix}"
 
     # Barre de calibration exactement 50.000 mm centrée sur la feuille (x = 80 mm -> 130 mm)
     cal_x1 = mm_to_pt(page_w_mm / 2.0 - 25.0)

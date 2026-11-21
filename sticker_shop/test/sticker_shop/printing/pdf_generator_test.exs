@@ -85,6 +85,45 @@ defmodule StickerShop.Printing.PdfGeneratorTest do
     assert empty_pdf =~ "/Count 1"
   end
 
+  test "embeds insantifa.png bonus stickers on full 12-sticker page with deduplication" do
+    sticker = %Sticker{
+      id: 1,
+      name: "Phoenix",
+      width_mm: 60,
+      height_mm: 60,
+      image_path: "/images/stickers/phoenix.svg"
+    }
+
+    insantifa = %{
+      id: 1,
+      name: "Insantifa",
+      image_path: "/images/insantifa.png",
+      width_mm: 80,
+      height_mm: 18,
+      active: true
+    }
+
+    order = %Order{
+      id: 99,
+      customer_name: "Nora",
+      order_items: [%OrderItem{quantity: 12, sticker: sticker, format: "standard_6x6"}]
+    }
+
+    packed = SheetPacker.pack_orders([order], fill_bonus: true, bonus_stickers: [insantifa])
+    assert packed.bonus_items_count == 4
+
+    assert {:ok, pdf_binary} = PdfGenerator.generate(packed, [order])
+    assert String.starts_with?(pdf_binary, "%PDF-1.4\n")
+
+    # 2 images uniques (phoenix.svg + insantifa.png) même pour 12 + 4 = 16 stickers !
+    image_xobjects = Regex.scan(~r/\/Subtype \/Image/, pdf_binary)
+    assert length(image_xobjects) == 2
+
+    decompressed = extract_flate_streams(pdf_binary) |> Enum.join("\n")
+    assert decompressed =~ "\\(+4 BONUS\\)"
+    assert decompressed =~ "226.772 0 0"
+  end
+
   defp extract_flate_streams(pdf_binary) do
     Regex.scan(~r/\/Filter \/FlateDecode >>\nstream\n(.*?)\nendstream/s, pdf_binary)
     |> Enum.map(fn [_, compressed] -> :zlib.uncompress(compressed) end)
