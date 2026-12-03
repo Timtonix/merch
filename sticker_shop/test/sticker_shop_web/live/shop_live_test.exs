@@ -541,4 +541,43 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert order.total_cents == 340
     assert order.promo_code =~ "SUPER50"
   end
+
+  test "switches modal preview between HD, vs iPhone and vs A4 scale references and renders tactile hook",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+
+    # Par défaut en mode Aperçu HD + hook tactile présent sur les boutons +/-
+    assert has_element?(view, "#preview-hd-image")
+    refute has_element?(view, "#scale-preview-iphone")
+    assert has_element?(view, ~s(#modal-qty-controls[phx-hook*="TactileStepper"]))
+    assert has_element?(view, ~s(#modal-qty-fx[phx-update="ignore"]))
+
+    # Passage en mode vs iPhone (60×60 mm)
+    view |> element("#preview-mode-iphone") |> render_click()
+    assert has_element?(view, "#scale-preview-iphone")
+
+    assert has_element?(
+             view,
+             ~s(#scale-preview-sticker[style*="width: 69px; height: 69px;"])
+           )
+
+    # Petit 4×4 cm -> réduit proportionnellement sur l'iPhone
+    view |> element("#sticker-#{phoenix.id}-format-small_4x4") |> render_click()
+
+    assert has_element?(
+             view,
+             ~s(#scale-preview-sticker[style*="width: 46px; height: 46px;"])
+           )
+
+    # Passage en mode vs A4 -> affiche la silhouette feuille A4
+    view |> element("#preview-mode-a4") |> render_click()
+    assert has_element?(view, "#scale-preview-a4")
+
+    # Retour en Aperçu HD
+    view |> element("#preview-mode-hd") |> render_click()
+    assert has_element?(view, "#preview-hd-image")
+    refute has_element?(view, "#scale-preview-a4")
+  end
 end

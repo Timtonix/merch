@@ -57,6 +57,7 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:pending_unlock_category, nil)
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
+      |> assign(:preview_scale_mode, "hd")
       |> assign(:quantities, %{})
       |> assign(:promo_code_input, "")
       |> assign(:applied_promo_code, nil)
@@ -123,6 +124,11 @@ defmodule StickerShopWeb.ShopLive do
 
   def handle_event("navigate_sticker", %{"dir" => dir}, socket) when dir in ["prev", "next"] do
     {:noreply, step_active_sticker(socket, dir)}
+  end
+
+  def handle_event("set_preview_scale_mode", %{"mode" => mode}, socket)
+      when mode in ["hd", "iphone", "a4"] do
+    {:noreply, assign(socket, :preview_scale_mode, mode)}
   end
 
   def handle_event("modal_keydown", %{"key" => "Escape"}, socket) do
@@ -384,7 +390,10 @@ defmodule StickerShopWeb.ShopLive do
   defp open_sticker_modal(raw_id, socket) do
     case Integer.parse(raw_id) do
       {id, ""} ->
-        {:noreply, assign(socket, :active_sticker, Map.get(socket.assigns.stickers_by_id, id))}
+        {:noreply,
+         socket
+         |> assign(:active_sticker, Map.get(socket.assigns.stickers_by_id, id))
+         |> assign(:preview_scale_mode, "hd")}
 
       _ ->
         {:noreply, socket}
@@ -554,6 +563,32 @@ defmodule StickerShopWeb.ShopLive do
 
   def promo_scope_hint(%Promotion{scope_type: "stickers"}), do: "éligibles"
   def promo_scope_hint(_), do: "de la boutique"
+
+  @doc """
+  Computes scaled pixel dimensions for comparing a sticker format against a
+  familiar physical reference (`"iphone"` 71×147 mm or `"a4"` 210×297 mm).
+  """
+  def preview_scale_geometry("iphone", width_mm, height_mm) do
+    scale_against_reference(71, 147, width_mm, height_mm, 12, "iPhone · 7,1×14,7 cm")
+  end
+
+  def preview_scale_geometry("a4", width_mm, height_mm) do
+    scale_against_reference(210, 297, width_mm, height_mm, 10, "Feuille A4 · 21×29,7 cm")
+  end
+
+  defp scale_against_reference(ref_w_mm, ref_h_mm, width_mm, height_mm, min_px, ref_label) do
+    max_w = 200.0
+    max_h = 168.0
+    px_per_mm = min(max_w / max(ref_w_mm, width_mm), max_h / max(ref_h_mm, height_mm))
+
+    %{
+      ref_w_px: round(ref_w_mm * px_per_mm),
+      ref_h_px: round(ref_h_mm * px_per_mm),
+      sticker_w_px: max(min_px, round(width_mm * px_per_mm)),
+      sticker_h_px: max(min_px, round(height_mm * px_per_mm)),
+      ref_label: ref_label
+    }
+  end
 
   defp promo_applied_feedback(code_promo, eval) do
     eligible_qty = Map.get(eval.eligible_qty_by_promo_id, code_promo.id, 0)

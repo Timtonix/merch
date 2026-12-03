@@ -501,7 +501,7 @@
                   phx-click="dec"
                   phx-value-id={line.sticker.id}
                   phx-value-format={line.format.id}
-                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                   aria-label="Moins"
                 >
                   <.icon name="hero-minus" class="size-3" />
@@ -515,7 +515,7 @@
                   phx-click="inc"
                   phx-value-id={line.sticker.id}
                   phx-value-format={line.format.id}
-                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                   aria-label="Plus"
                 >
                   <.icon name="hero-plus" class="size-3" />
@@ -818,12 +818,66 @@
             </button>
           <% end %>
 
-          <div class="vinyl-studio-bg mx-11 flex h-48 w-full items-center justify-center rounded-2xl border border-zinc-100 p-4 dark:border-zinc-800 sm:h-56">
-            <img
-              src={sticker.image_path}
-              alt={sticker.name}
-              class="max-h-40 max-w-full object-contain drop-shadow-md sm:max-h-48"
-            />
+          <div class="vinyl-studio-bg mx-11 flex h-52 w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-100 p-3 dark:border-zinc-800 sm:h-56">
+            <%= case @preview_scale_mode do %>
+              <% "iphone" -> %>
+                <% geo =
+                  preview_scale_geometry("iphone", cur_format.width_mm, cur_format.height_mm) %>
+                <div
+                  id="scale-preview-iphone"
+                  class="relative flex flex-col items-center justify-center"
+                >
+                  <div
+                    class="relative flex items-center justify-center rounded-[18px] border-2 border-zinc-700/80 bg-zinc-800 shadow-lg transition-all duration-300 ease-out dark:border-zinc-500 dark:bg-zinc-950"
+                    style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
+                  >
+                    <%!-- Bloc caméra iPhone --%>
+                    <div class="pointer-events-none absolute left-1.5 top-1.5 flex flex-col gap-0.5 rounded-md bg-zinc-900/90 p-1 ring-1 ring-white/10">
+                      <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
+                      <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
+                    </div>
+                    <img
+                      id="scale-preview-sticker"
+                      src={sticker.image_path}
+                      alt={sticker.name}
+                      class="relative z-10 object-contain drop-shadow-md transition-all duration-300 ease-out"
+                      style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
+                    />
+                  </div>
+                  <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
+                    {geo.ref_label} · Sticker {cur_format.dimensions_label}
+                  </span>
+                </div>
+              <% "a4" -> %>
+                <% geo = preview_scale_geometry("a4", cur_format.width_mm, cur_format.height_mm) %>
+                <div
+                  id="scale-preview-a4"
+                  class="relative flex flex-col items-center justify-center"
+                >
+                  <div
+                    class="relative flex items-center justify-center rounded-sm border border-zinc-300 bg-white shadow-md transition-all duration-300 ease-out dark:border-zinc-600 dark:bg-zinc-100"
+                    style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
+                  >
+                    <img
+                      id="scale-preview-sticker"
+                      src={sticker.image_path}
+                      alt={sticker.name}
+                      class="relative z-10 object-contain drop-shadow-sm transition-all duration-300 ease-out"
+                      style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
+                    />
+                  </div>
+                  <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
+                    {geo.ref_label} · Sticker {cur_format.dimensions_label}
+                  </span>
+                </div>
+              <% _ -> %>
+                <img
+                  id="preview-hd-image"
+                  src={sticker.image_path}
+                  alt={sticker.name}
+                  class="max-h-44 max-w-full object-contain drop-shadow-md sm:max-h-48"
+                />
+            <% end %>
           </div>
 
           <%= if length(@filtered_sticker_ids) > 1 do %>
@@ -838,6 +892,41 @@
               <.icon name="hero-chevron-right" class="size-4" />
             </button>
           <% end %>
+        </div>
+
+        <!-- Sélecteur de mode d'aperçu : HD / vs iPhone / vs A4 -->
+        <div class="mt-2.5 flex justify-center">
+          <div
+            role="group"
+            aria-label="Mode d'aperçu"
+            class="inline-flex items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 text-[11px] font-semibold dark:border-zinc-700 dark:bg-zinc-800"
+          >
+            <button
+              :for={
+                {mode, label, icon_name} <- [
+                  {"hd", "Aperçu HD", "hero-magnifying-glass-plus"},
+                  {"iphone", "vs iPhone", "hero-device-phone-mobile"},
+                  {"a4", "vs A4", "hero-document"}
+                ]
+              }
+              id={"preview-mode-#{mode}"}
+              type="button"
+              phx-click="set_preview_scale_mode"
+              phx-value-mode={mode}
+              aria-pressed={to_string(@preview_scale_mode == mode)}
+              class={[
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition active:scale-95",
+                if(@preview_scale_mode == mode,
+                  do: "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-900 dark:text-white",
+                  else:
+                    "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                )
+              ]}
+            >
+              <.icon name={icon_name} class="size-3.5" />
+              <span>{label}</span>
+            </button>
+          </div>
         </div>
 
         <!-- Nom & Prix du format sélectionné -->
@@ -976,65 +1065,166 @@
         <% end %>
 
         <!-- Contrôle de quantité tactile + Actions rapides -->
-        <div class="mt-5 flex items-center justify-center gap-5">
-          <button
-            id={"sticker-dec-#{sticker.id}"}
-            type="button"
-            phx-click="dec"
-            phx-value-id={sticker.id}
-            phx-value-format={cur_format_id}
-            disabled={cur_qty == 0}
-            aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
-            class="flex size-11 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition hover:border-zinc-400 hover:bg-zinc-50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+        <div id="modal-qty-controls" phx-hook=".TactileStepper" class="relative mt-5">
+          <div
+            id="modal-qty-fx"
+            phx-update="ignore"
+            class="pointer-events-none absolute inset-0 overflow-visible"
+            aria-hidden="true"
           >
-            <.icon name="hero-minus" class="size-4" />
-          </button>
+          </div>
 
-          <span
-            id={"sticker-qty-#{sticker.id}"}
-            class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
-          >
-            {cur_qty}
-          </span>
-
-          <button
-            id={"sticker-inc-#{sticker.id}"}
-            type="button"
-            phx-click="inc"
-            phx-value-id={sticker.id}
-            phx-value-format={cur_format_id}
-            disabled={cur_qty >= 99}
-            aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
-            class="flex size-11 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm transition hover:bg-zinc-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-          >
-            <.icon name="hero-plus" class="size-4" />
-          </button>
-        </div>
-
-        <div class="mt-5 space-y-2">
-          <%= if cur_qty == 0 do %>
+          <div class="flex items-center justify-center gap-5">
             <button
-              id="modal-quick-add-btn"
+              id={"sticker-dec-#{sticker.id}"}
+              data-tactile="dec"
+              type="button"
+              phx-click="dec"
+              phx-value-id={sticker.id}
+              phx-value-format={cur_format_id}
+              disabled={cur_qty == 0}
+              aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
+              class="relative flex size-11 items-center justify-center overflow-visible rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition-transform duration-150 hover:scale-105 hover:border-zinc-400 hover:bg-zinc-50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+            >
+              <.icon name="hero-minus" class="size-4" />
+            </button>
+
+            <span
+              id={"sticker-qty-#{sticker.id}"}
+              data-tactile-qty
+              class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+            >
+              {cur_qty}
+            </span>
+
+            <button
+              id={"sticker-inc-#{sticker.id}"}
+              data-tactile="inc"
               type="button"
               phx-click="inc"
               phx-value-id={sticker.id}
               phx-value-format={cur_format_id}
-              class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              disabled={cur_qty >= 99}
+              aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
+              class="relative flex size-11 items-center justify-center overflow-visible rounded-full bg-zinc-900 text-white shadow-sm transition-transform duration-150 hover:scale-105 hover:bg-zinc-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
             >
               <.icon name="hero-plus" class="size-4" />
-              <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
             </button>
-          <% else %>
-            <button
-              id="modal-continue-btn"
-              type="button"
-              phx-click="close_sticker_modal"
-              class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-            >
-              Continuer mes achats
-            </button>
-          <% end %>
+          </div>
 
+          <div class="mt-5 space-y-2">
+            <%= if cur_qty == 0 do %>
+              <button
+                id="modal-quick-add-btn"
+                data-tactile="inc"
+                type="button"
+                phx-click="inc"
+                phx-value-id={sticker.id}
+                phx-value-format={cur_format_id}
+                class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.97] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                <.icon name="hero-plus" class="size-4" />
+                <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
+              </button>
+            <% else %>
+              <button
+                id="modal-continue-btn"
+                type="button"
+                phx-click="close_sticker_modal"
+                class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                Continuer mes achats
+              </button>
+            <% end %>
+          </div>
+        </div>
+
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".TactileStepper">
+          export default {
+            mounted() {
+              this.pendingBumpAt = 0;
+
+              this.pulseClass = (el, cls) => {
+                if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                el.classList.remove(cls);
+                void el.offsetWidth;
+                el.classList.add(cls);
+              };
+
+              this.spawnDelta = (btn, action) => {
+                if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                const fxLayer = this.el.querySelector("#modal-qty-fx");
+                if (!fxLayer) return;
+
+                const hostRect = this.el.getBoundingClientRect();
+                const btnRect = btn.getBoundingClientRect();
+                const chip = document.createElement("span");
+                chip.textContent = action === "inc" ? "+1" : "-1";
+                chip.className = [
+                  "pointer-events-none absolute z-20 select-none rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums shadow-xs animate-float-delta",
+                  action === "inc"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-zinc-700 text-white dark:bg-zinc-200 dark:text-zinc-900"
+                ].join(" ");
+                chip.style.left = `${btnRect.left - hostRect.left + btnRect.width / 2}px`;
+                chip.style.top = `${btnRect.top - hostRect.top - 4}px`;
+
+                const cleanup = () => chip.remove();
+                chip.addEventListener("animationend", cleanup, { once: true });
+                setTimeout(cleanup, 500);
+                fxLayer.appendChild(chip);
+              };
+
+              this.onClick = (e) => {
+                const btn = e.target.closest("button[data-tactile]");
+                if (!btn || btn.disabled) return;
+                const action = btn.dataset.tactile;
+                this.pendingBumpAt = performance.now();
+                this.pulseClass(btn, "animate-tactile-pop");
+                if (btn.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                  btn.animate(
+                    [
+                      { transform: "scale(1)" },
+                      { transform: "scale(0.84)" },
+                      { transform: "scale(1.1)" },
+                      { transform: "scale(1)" }
+                    ],
+                    { duration: 280, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
+                  );
+                }
+                this.pulseClass(this.el.querySelector("[data-tactile-qty]"), "animate-qty-bump");
+                this.spawnDelta(btn, action);
+              };
+
+              this.el.addEventListener("click", this.onClick);
+            },
+
+            updated() {
+              if (this.pendingBumpAt && performance.now() - this.pendingBumpAt < 800) {
+                this.pendingBumpAt = 0;
+                const qtyEl = this.el.querySelector("[data-tactile-qty]");
+                if (qtyEl && qtyEl.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                  qtyEl.animate(
+                    [
+                      { transform: "scale(1)" },
+                      { transform: "scale(1.32)" },
+                      { transform: "scale(1)" }
+                    ],
+                    { duration: 260, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
+                  );
+                }
+              }
+            },
+
+            destroyed() {
+              if (this.onClick) {
+                this.el.removeEventListener("click", this.onClick);
+              }
+            }
+          }
+        </script>
+
+        <div class="mt-2">
           <%= if @cart_count > 0 do %>
             <button
               id="modal-open-cart-btn"
