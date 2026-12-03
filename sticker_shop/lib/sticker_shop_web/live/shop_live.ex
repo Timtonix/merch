@@ -5,6 +5,8 @@ defmodule StickerShopWeb.ShopLive do
   alias StickerShop.Catalog.{Category, Formats}
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
+  alias StickerShop.Promotions
+  alias StickerShop.Promotions.Promotion
 
   @max_quantity 99
   @checkout_types %{
@@ -26,6 +28,7 @@ defmodule StickerShopWeb.ShopLive do
       |> Enum.map(& &1.slug)
 
     all_stickers = Catalog.list_active_stickers()
+    active_promotions = Promotions.list_active_promotions()
 
     initial_filtered =
       filter_stickers(all_stickers, "all", unlocked_categories, categories_by_slug, "")
@@ -41,6 +44,7 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:categories_by_slug, categories_by_slug)
       |> assign(:all_stickers, all_stickers)
       |> assign(:stickers_by_id, Map.new(all_stickers, &{&1.id, &1}))
+      |> assign(:active_promotions, active_promotions)
       |> assign(:formats, Formats.all())
       |> assign(:selected_formats, %{})
       |> assign(:selected_category, "all")
@@ -54,9 +58,10 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
       |> assign(:quantities, %{})
-      |> assign(:cart_lines, [])
-      |> assign(:cart_total_cents, 0)
-      |> assign(:cart_count, 0)
+      |> assign(:promo_code_input, "")
+      |> assign(:applied_promo_code, nil)
+      |> assign(:promo_feedback, nil)
+      |> assign_cart([])
       |> assign(:placed_order, nil)
       |> assign(:payment_info, OrderNotifier.config_info())
       |> assign(:form, to_form(checkout_changeset(%{}), as: :checkout))
@@ -226,6 +231,56 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
+  def handle_event("apply_promo_code", %{"code" => raw_code}, socket) do
+    active_promotions = Promotions.list_active_promotions()
+    raw_lines = cart_lines(socket.assigns.stickers_by_id, socket.assigns.quantities)
+
+    case Promotion.normalize_code(raw_code) do
+      nil ->
+        {:noreply,
+         socket
+         |> assign(:active_promotions, active_promotions)
+         |> assign(:promo_code_input, "")
+         |> assign(:applied_promo_code, nil)
+         |> assign(:promo_feedback, nil)
+         |> assign_cart(raw_lines)}
+
+      normalized ->
+        eval = Promotions.evaluate_cart(raw_lines, active_promotions, normalized)
+
+        if eval.code_status == :valid do
+          feedback_msg = promo_applied_feedback(eval.code_promo, eval)
+
+          {:noreply,
+           socket
+           |> assign(:active_promotions, active_promotions)
+           |> assign(:promo_code_input, eval.code_promo.code)
+           |> assign(:applied_promo_code, eval.code_promo.code)
+           |> assign(:promo_feedback, {:ok, feedback_msg})
+           |> assign_cart(raw_lines)}
+        else
+          {:noreply,
+           socket
+           |> assign(:active_promotions, active_promotions)
+           |> assign(:promo_code_input, String.trim(raw_code))
+           |> assign(:applied_promo_code, nil)
+           |> assign(:promo_feedback, {:error, "Code promo invalide ou expiré."})
+           |> assign_cart(raw_lines)}
+        end
+    end
+  end
+
+  def handle_event("remove_promo_code", _params, socket) do
+    raw_lines = cart_lines(socket.assigns.stickers_by_id, socket.assigns.quantities)
+
+    {:noreply,
+     socket
+     |> assign(:promo_code_input, "")
+     |> assign(:applied_promo_code, nil)
+     |> assign(:promo_feedback, nil)
+     |> assign_cart(raw_lines)}
+  end
+
   def handle_event("validate", %{"checkout" => params}, socket) do
     form =
       params
@@ -253,6 +308,8 @@ defmodule StickerShopWeb.ShopLive do
         attrs = %{
           customer_name: "#{String.trim(checkout.first_name)} #{String.trim(checkout.last_name)}",
           customer_email: String.trim(checkout.email),
+          payment_method: Map.get(checkout, :payment_method),
+          promo_code: socket.assigns.applied_promo_code,
           notes: build_order_notes(checkout)
         }
 
@@ -268,6 +325,7 @@ defmodule StickerShopWeb.ShopLive do
         case Orders.create_order(attrs, items) do
           {:ok, order} ->
             all_stickers = Catalog.list_active_stickers()
+            active_promotions = Promotions.list_active_promotions()
 
             counts =
               compute_category_counts(
@@ -281,8 +339,12 @@ defmodule StickerShopWeb.ShopLive do
              socket
              |> assign(:all_stickers, all_stickers)
              |> assign(:stickers_by_id, Map.new(all_stickers, &{&1.id, &1}))
+             |> assign(:active_promotions, active_promotions)
              |> assign(:category_counts, counts)
              |> assign(:quantities, %{})
+             |> assign(:applied_promo_code, nil)
+             |> assign(:promo_code_input, "")
+             |> assign(:promo_feedback, nil)
              |> assign_cart([])
              |> assign(:placed_order, order)
              |> assign(:active_sticker, nil)
@@ -383,7 +445,10 @@ defmodule StickerShopWeb.ShopLive do
 
       search_match =
         normalized_query == "" or
-          String.contains?(String.downcase(sticker.name), normalized_query)
+          String.contains?(String.downcase(sticker.name), normalized_query) or
+          Enum.any?(sticker.tags || [], fn tag ->
+            String.contains?(String.downcase(tag), normalized_query)
+          end)
 
       category_match and search_match
     end)
@@ -456,11 +521,56 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
-  defp assign_cart(socket, cart_lines) do
+  defp assign_cart(socket, raw_lines) do
+    active_promotions = Map.get(socket.assigns, :active_promotions, [])
+    applied_code = Map.get(socket.assigns, :applied_promo_code)
+    eval = Promotions.evaluate_cart(raw_lines, active_promotions, applied_code)
+
     socket
-    |> assign(:cart_lines, cart_lines)
-    |> assign(:cart_count, Enum.reduce(cart_lines, 0, &(&1.quantity + &2)))
-    |> assign(:cart_total_cents, Enum.reduce(cart_lines, 0, &(&1.line_total_cents + &2)))
+    |> assign(:cart_lines, eval.lines)
+    |> assign(:cart_count, Enum.reduce(eval.lines, 0, &(&1.quantity + &2)))
+    |> assign(:cart_subtotal_cents, eval.subtotal_cents)
+    |> assign(:cart_discount_cents, eval.discount_cents)
+    |> assign(:cart_total_cents, eval.total_cents)
+    |> assign(:cart_promo_label, eval.promo_label)
+    |> assign(:cart_upsell_hints, eval.upsell_hints)
+    |> assign(:eligible_qty_by_promo_id, eval.eligible_qty_by_promo_id)
+  end
+
+  def auto_promos_for_sticker(active_promotions, sticker) do
+    Promotions.auto_promotions_for_sticker(active_promotions, sticker)
+  end
+
+  def max_auto_discount_for_sticker(active_promotions, sticker) do
+    active_promotions
+    |> Promotions.auto_promotions_for_sticker(sticker)
+    |> Enum.map(&Promotion.max_discount_percent/1)
+    |> Enum.max(fn -> 0 end)
+  end
+
+  def promo_scope_hint(%Promotion{scope_type: "tag", target_tag: tag}) when is_binary(tag) do
+    "##{tag}"
+  end
+
+  def promo_scope_hint(%Promotion{scope_type: "stickers"}), do: "éligibles"
+  def promo_scope_hint(_), do: "de la boutique"
+
+  defp promo_applied_feedback(code_promo, eval) do
+    eligible_qty = Map.get(eval.eligible_qty_by_promo_id, code_promo.id, 0)
+    first_tier = List.first(code_promo.tiers || [])
+
+    cond do
+      Enum.any?(eval.applied_promos, &(&1.id == code_promo.id)) ->
+        "Code #{code_promo.code} appliqué !"
+
+      first_tier && eligible_qty < first_tier["min_qty"] ->
+        missing = first_tier["min_qty"] - eligible_qty
+
+        "Code #{code_promo.code} activé : ajoute encore #{missing} sticker(s) #{promo_scope_hint(code_promo)} pour débloquer -#{first_tier["discount_percent"]}%."
+
+      true ->
+        "Code #{code_promo.code} activé !"
+    end
   end
 
   defp cart_lines(stickers_by_id, quantities) do

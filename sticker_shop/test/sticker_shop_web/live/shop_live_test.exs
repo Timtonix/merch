@@ -5,6 +5,7 @@ defmodule StickerShopWeb.ShopLiveTest do
 
   alias StickerShop.Catalog
   alias StickerShop.Orders
+  alias StickerShop.Promotions
 
   setup do
     {:ok, phoenix} =
@@ -47,6 +48,8 @@ defmodule StickerShopWeb.ShopLiveTest do
          hex: hex,
          bicus_sam: bicus_sam
        } do
+    assert conn |> get(~p"/") |> html_response(200) =~ ~s(data-theme="light")
+
     {:ok, view, _html} = live(conn, ~p"/")
 
     assert has_element?(view, ~s(#nav-admin-link[href="/admin"]))
@@ -418,5 +421,116 @@ defmodule StickerShopWeb.ShopLiveTest do
     view |> element("#sticker-tile-#{single.id}") |> render_click()
     assert has_element?(view, "#sticker-single-size-#{single.id}", "Taille unique · 8×2 cm")
     refute has_element?(view, "#sticker-#{single.id}-format-medium_10x10")
+  end
+
+  test "supports tag search, automatic tiered discounts, promo codes and checkout persistence", %{
+    conn: conn
+  } do
+    {:ok, mil1} =
+      Catalog.create_sticker(%{
+        name: "Militant A",
+        category: "general",
+        unit_price_cents: 100,
+        image_path: "/images/stickers/phoenix.svg",
+        width_mm: 60,
+        height_mm: 60,
+        tags: ["militant"]
+      })
+
+    {:ok, mil2} =
+      Catalog.create_sticker(%{
+        name: "Militant B",
+        category: "general",
+        unit_price_cents: 100,
+        image_path: "/images/stickers/hex.svg",
+        width_mm: 60,
+        height_mm: 60,
+        tags: ["militant"]
+      })
+
+    {:ok, _auto_mil} =
+      Promotions.create_promotion(%{
+        name: "Tarif Militant",
+        auto_apply: true,
+        scope_type: "tag",
+        target_tag: "militant",
+        tiers: [
+          %{"min_qty" => 5, "discount_percent" => 20},
+          %{"min_qty" => 10, "discount_percent" => 40}
+        ]
+      })
+
+    {:ok, _code_vip} =
+      Promotions.create_promotion(%{
+        name: "Code Super",
+        code: "SUPER50",
+        auto_apply: false,
+        scope_type: "stickers",
+        target_sticker_ids: [mil2.id],
+        tiers: [%{"min_qty" => 1, "discount_percent" => 50}]
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    # 1. Recherche par tag #militant
+    view
+    |> form("#sticker-search-form", %{"query" => "militant"})
+    |> render_change()
+
+    assert has_element?(view, "#sticker-tile-#{mil1.id}")
+    assert has_element?(view, "#sticker-tile-#{mil2.id}")
+
+    # 2. Ouverture popup -> affiche les paliers dégressifs + tags
+    view |> element("#sticker-tile-#{mil1.id}") |> render_click()
+    assert has_element?(view, "#sticker-promo-tiers", "5+ : -20%")
+    assert has_element?(view, "#sticker-promo-tiers", "10+ : -40%")
+
+    # Ajout de 3x mil1 + 2x mil2 -> 5 au total = palier 5+ (-20%) débloqué !
+    for _ <- 1..3, do: view |> element("#sticker-inc-#{mil1.id}") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
+
+    view |> element("#sticker-tile-#{mil2.id}") |> render_click()
+    for _ <- 1..2, do: view |> element("#sticker-inc-#{mil2.id}") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
+
+    # Sous-total 5,00 €, remise auto -20% (-1,00 €), total 4,00 €, upsell vers 10+ (-40%)
+    assert has_element?(view, "#checkout-subtotal", "5,00 €")
+    assert has_element?(view, "#checkout-discount", "-1,00 €")
+    assert has_element?(view, "#checkout-total", "4,00 €")
+    assert has_element?(view, "#promo-upsell-banner", "Ajoute encore 5")
+
+    # 3. Saisie code invalide puis valide SUPER50 (passe mil2 à -50% soit 1,00 € au lieu de 1,60 €)
+    view |> form("#promo-code-form", %{"code" => "INVALIDE"}) |> render_submit()
+    assert has_element?(view, "#promo-feedback", "Code promo invalide ou expiré")
+
+    view |> form("#promo-code-form", %{"code" => "super50"}) |> render_submit()
+    assert has_element?(view, "#applied-promo-badge", "SUPER50")
+    assert has_element?(view, "#checkout-total", "3,40 €")
+
+    # Retrait du code promo -> revient à 4,00 €
+    view |> element("#remove-promo-btn") |> render_click()
+    refute has_element?(view, "#applied-promo-badge")
+    assert has_element?(view, "#checkout-total", "4,00 €")
+
+    # Ré-applique SUPER50 et passe commande
+    view |> form("#promo-code-form", %{"code" => "SUPER50"}) |> render_submit()
+
+    view
+    |> form("#checkout-form",
+      checkout: %{
+        first_name: "Lola",
+        last_name: "Lutte",
+        email: "lola@example.com",
+        payment_method: "wero"
+      }
+    )
+    |> render_submit()
+
+    assert [order] = Orders.list_orders()
+    assert order.payment_method == "wero"
+    assert order.subtotal_cents == 500
+    assert order.discount_cents == 160
+    assert order.total_cents == 340
+    assert order.promo_code =~ "SUPER50"
   end
 end

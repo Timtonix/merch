@@ -17,6 +17,7 @@ defmodule StickerShop.Catalog.Sticker do
     field :height_mm, :integer
     field :single_size_only, :boolean, default: false
     field :category, :string, default: "general"
+    field :tags, {:array, :string}, default: []
     field :active, :boolean, default: true
 
     has_many :order_items, StickerShop.Orders.OrderItem
@@ -35,8 +36,10 @@ defmodule StickerShop.Catalog.Sticker do
       :height_mm,
       :single_size_only,
       :category,
+      :tags,
       :active
     ])
+    |> normalize_tags_change()
     |> validate_required([:name, :unit_price_cents, :image_path, :width_mm, :height_mm])
     |> validate_length(:name, min: 1, max: 120)
     |> validate_length(:category, min: 1, max: 60)
@@ -45,6 +48,61 @@ defmodule StickerShop.Catalog.Sticker do
     |> validate_number(:height_mm, greater_than: 0, less_than_or_equal_to: @max_a4_long_mm)
     |> validate_fits_a4()
     |> validate_length(:image_path, min: 1, max: 500)
+  end
+
+  @doc """
+  Normalizes a single tag string (trims whitespace, removes leading `#`, lowercases).
+  Returns `nil` for empty or non-binary values.
+  """
+  def normalize_tag(tag) when is_binary(tag) do
+    cleaned =
+      tag
+      |> String.trim()
+      |> String.trim_leading("#")
+      |> String.trim()
+      |> String.downcase()
+
+    if cleaned == "", do: nil, else: cleaned
+  end
+
+  def normalize_tag(_), do: nil
+
+  @doc """
+  Parses comma/semicolon/newline-separated string or list of tags into a deduplicated
+  list of normalized lowercase tags.
+  """
+  def parse_tags(input) when is_binary(input) do
+    input
+    |> String.split(~r/[,;\n]+/)
+    |> Enum.map(&normalize_tag/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  def parse_tags(input) when is_list(input) do
+    input
+    |> Enum.map(&normalize_tag/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  def parse_tags(_), do: []
+
+  @doc """
+  Formats a tag list as a comma-separated string for form inputs.
+  """
+  def format_tags(tags) when is_list(tags), do: Enum.join(tags, ", ")
+  def format_tags(_), do: ""
+
+  defp normalize_tags_change(changeset) do
+    current = get_field(changeset, :tags)
+    normalized = parse_tags(current)
+
+    if normalized != current do
+      put_change(changeset, :tags, normalized)
+    else
+      changeset
+    end
   end
 
   defp validate_fits_a4(changeset) do

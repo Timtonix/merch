@@ -186,6 +186,7 @@ defmodule StickerShop.Orders.OrderNotifier do
               #{items_html}
             </tbody>
             <tfoot>
+              #{discount_rows_html(order)}
               <tr>
                 <td colspan="2" style="padding: 14px 0 4px 0; font-weight: 700; font-size: 16px;">Total à régler</td>
                 <td style="padding: 14px 0 4px 0; font-weight: 800; font-size: 18px; text-align: right; color: #18181b;">#{total_formatted}</td>
@@ -246,7 +247,7 @@ defmodule StickerShop.Orders.OrderNotifier do
     ----------------------------------------
     #{items_text}
     ----------------------------------------
-    TOTAL À RÉGLER : #{total_formatted}
+    #{discount_rows_text(order)}TOTAL À RÉGLER : #{total_formatted}
     #{notes_text}
     MOYENS DE PAIEMENT POSSIBLES :
     - Espèces (Cash) : directement lors de la remise en main propre des stickers.
@@ -311,6 +312,7 @@ defmodule StickerShop.Orders.OrderNotifier do
               #{items_html}
             </tbody>
             <tfoot>
+              #{discount_rows_html(order)}
               <tr>
                 <td colspan="2" style="padding: 14px 0 4px 0; font-weight: 700; font-size: 15px;">Montant total</td>
                 <td style="padding: 14px 0 4px 0; font-weight: 800; font-size: 17px; text-align: right; color: #18181b;">#{total_formatted}</td>
@@ -348,7 +350,7 @@ defmodule StickerShop.Orders.OrderNotifier do
     ----------------------------------------
     #{items_text}
     ----------------------------------------
-    TOTAL : #{total_formatted}
+    #{discount_rows_text(order)}TOTAL : #{total_formatted}
 
     Rappel paiement (si pas encore réglé) :
     - Espèces (Cash) à la remise en main propre
@@ -393,6 +395,57 @@ defmodule StickerShop.Orders.OrderNotifier do
       "- #{item.quantity}x #{sticker_name} [#{format.label} #{format.dimensions_label}] (#{unit_price}/u) = #{line_total}"
     end)
   end
+
+  defp discount_rows_html(%Order{discount_cents: discount_cents} = order)
+       when is_integer(discount_cents) and discount_cents > 0 do
+    subtotal_cents =
+      if is_integer(order.subtotal_cents) and order.subtotal_cents > 0 do
+        order.subtotal_cents
+      else
+        order.total_cents + discount_cents
+      end
+
+    promo_name =
+      if is_binary(order.promo_code) and String.trim(order.promo_code) != "" do
+        order.promo_code
+      else
+        "Promo"
+      end
+
+    """
+    <tr>
+      <td colspan="2" style="padding: 10px 0 2px 0; font-size: 13px; color: #52525b;">Sous-total</td>
+      <td style="padding: 10px 0 2px 0; font-size: 13px; text-align: right; color: #52525b;">#{Catalog.format_price_cents(subtotal_cents)}</td>
+    </tr>
+    <tr>
+      <td colspan="2" style="padding: 4px 0 8px 0; font-weight: 600; font-size: 13px; color: #059669;">Réduction (#{escape_html(promo_name)})</td>
+      <td style="padding: 4px 0 8px 0; font-weight: 700; font-size: 13px; text-align: right; color: #059669;">-#{Catalog.format_price_cents(discount_cents)}</td>
+    </tr>
+    """
+  end
+
+  defp discount_rows_html(_order), do: ""
+
+  defp discount_rows_text(%Order{discount_cents: discount_cents} = order)
+       when is_integer(discount_cents) and discount_cents > 0 do
+    subtotal_cents =
+      if is_integer(order.subtotal_cents) and order.subtotal_cents > 0 do
+        order.subtotal_cents
+      else
+        order.total_cents + discount_cents
+      end
+
+    promo_name =
+      if is_binary(order.promo_code) and String.trim(order.promo_code) != "" do
+        order.promo_code
+      else
+        "Promo"
+      end
+
+    "SOUS-TOTAL : #{Catalog.format_price_cents(subtotal_cents)}\nRÉDUCTION (#{promo_name}) : -#{Catalog.format_price_cents(discount_cents)}\n"
+  end
+
+  defp discount_rows_text(_order), do: ""
 
   defp escape_html(nil), do: ""
 

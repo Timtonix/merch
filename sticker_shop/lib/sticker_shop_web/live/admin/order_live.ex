@@ -2,16 +2,20 @@ defmodule StickerShopWeb.Admin.OrderLive do
   use StickerShopWeb, :live_view
 
   alias StickerShop.Catalog
-  alias StickerShop.Catalog.{Category, Formats, ImageOptimizer}
+  alias StickerShop.Catalog.{Category, Formats, ImageOptimizer, Sticker}
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
   alias StickerShop.Printing.SheetPacker
+  alias StickerShop.Promotions
+  alias StickerShop.Promotions.Promotion
 
   @default_slot_size 60
 
   @impl true
   def mount(_params, _session, socket) do
     categories = Catalog.list_categories()
+    stickers = Catalog.list_stickers()
+    all_tags = Catalog.list_all_tags()
 
     socket =
       socket
@@ -23,14 +27,22 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:orders, Orders.list_pending_orders())
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
-      |> assign(:stickers, Catalog.list_stickers())
-      |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
-      |> assign(:editing_sticker_id, nil)
+      |> assign(:stickers, stickers)
+      |> assign(:filtered_admin_stickers, stickers)
+      |> assign(:admin_sticker_search, "")
+      |> assign(:admin_sticker_category, "all")
+      |> assign(:all_tags, all_tags)
+      |> assign(:active_admin_sticker, nil)
       |> assign(:edit_sticker_form, nil)
+      |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
+      |> assign(:promotions, Promotions.list_promotions())
+      |> assign(:promo_tiers, [%{"min_qty" => "1", "discount_percent" => "20"}])
+      |> assign(:promo_selected_sticker_ids, [])
       |> assign(:detected_image_ratio, nil)
       |> assign_new_sticker_form(%{})
       |> assign_new_category_form(%{})
       |> assign_new_bonus_form(%{})
+      |> assign_new_promo_form(%{})
       |> allow_upload(:sticker_image,
         accept: ~w(.svg .png .jpg .jpeg .webp),
         max_entries: 1,
@@ -50,6 +62,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     tab =
       case params["tab"] do
         "stickers" -> :stickers
+        "promos" -> :promos
         _ -> :orders
       end
 
@@ -59,6 +72,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
         "printed" -> :printed
         "fulfilled" -> :fulfilled
         "cancelled" -> :cancelled
+        "unpaid" -> :unpaid
+        "paid" -> :paid
         _ -> :pending
       end
 
@@ -101,6 +116,45 @@ defmodule StickerShopWeb.Admin.OrderLive do
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Impossible de mettre à jour le statut.")}
+    end
+  end
+
+  def handle_event("toggle_paid", %{"order_id" => id}, socket) do
+    with {order_id, ""} <- Integer.parse(id),
+         order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == order_id)),
+         {:ok, updated} <- Orders.toggle_order_paid(order) do
+      msg =
+        if updated.paid do
+          "Commande ##{order_id} marquée comme payée ✓"
+        else
+          "Paiement annulé pour la commande ##{order_id}."
+        end
+
+      {:noreply,
+       socket
+       |> put_flash(:info, msg)
+       |> refresh_all()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de mettre à jour le paiement.")}
+    end
+  end
+
+  def handle_event("set_payment_method", %{"order_id" => id, "method" => method}, socket)
+      when method in ["cash", "wero", "rib"] do
+    with {order_id, ""} <- Integer.parse(id),
+         order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == order_id)),
+         {:ok, _updated} <- Orders.update_order_payment(order, %{payment_method: method}) do
+      {:noreply,
+       socket
+       |> put_flash(
+         :info,
+         "Moyen de paiement de la commande ##{order_id} : #{payment_method_label(method)}."
+       )
+       |> refresh_all()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de changer le moyen de paiement.")}
     end
   end
 
@@ -224,7 +278,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
              "Catégorie « #{deleted.name} » supprimée (ses stickers ont été basculés en Général)."
            )
            |> refresh_categories()
-           |> assign(:stickers, Catalog.list_stickers())}
+           |> refresh_stickers()}
 
         {:error, :cannot_delete_default} ->
           {:noreply,
@@ -360,18 +414,75 @@ defmodule StickerShopWeb.Admin.OrderLive do
      )}
   end
 
-  # --- Gestion des Stickers ---
+  # --- Gestion des Stickers (Grille compacte + Popup & Tags) ---
+
+  def handle_event("admin_filter_stickers", %{"category" => cat}, socket) do
+    filtered =
+      filter_admin_stickers(
+        socket.assigns.stickers,
+        cat,
+        socket.assigns.admin_sticker_search
+      )
+
+    {:noreply,
+     socket
+     |> assign(:admin_sticker_category, cat)
+     |> assign(:filtered_admin_stickers, filtered)}
+  end
+
+  def handle_event("admin_search_stickers", %{"query" => query}, socket) do
+    filtered =
+      filter_admin_stickers(
+        socket.assigns.stickers,
+        socket.assigns.admin_sticker_category,
+        query
+      )
+
+    {:noreply,
+     socket
+     |> assign(:admin_sticker_search, query)
+     |> assign(:filtered_admin_stickers, filtered)}
+  end
+
+  def handle_event("open_admin_sticker_modal", %{"id" => raw_id}, socket) do
+    open_admin_sticker_modal(raw_id, socket)
+  end
+
+  def handle_event("close_admin_sticker_modal", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:active_admin_sticker, nil)
+     |> assign(:edit_sticker_form, nil)}
+  end
+
+  def handle_event("navigate_admin_sticker", %{"dir" => dir}, socket)
+      when dir in ["prev", "next"] do
+    list = socket.assigns.filtered_admin_stickers
+    active = socket.assigns.active_admin_sticker
+
+    if is_nil(active) or length(list) <= 1 do
+      {:noreply, socket}
+    else
+      total = length(list)
+      idx = Enum.find_index(list, &(&1.id == active.id)) || 0
+      step = if dir == "prev", do: -1, else: 1
+      next_idx = Integer.mod(idx + step, total)
+      next_sticker = Enum.at(list, next_idx)
+
+      {:noreply, assign_admin_modal_sticker(socket, next_sticker)}
+    end
+  end
 
   def handle_event("toggle_sticker", %{"id" => id}, socket) do
     with {sticker_id, ""} <- Integer.parse(id),
-         sticker <- Catalog.get_sticker(sticker_id),
+         sticker when not is_nil(sticker) <- Catalog.get_sticker(sticker_id),
          {:ok, updated} <- Catalog.toggle_sticker_active(sticker) do
       status_label = if updated.active, do: "activé", else: "désactivé"
 
       {:noreply,
        socket
        |> put_flash(:info, "Sticker « #{updated.name} » #{status_label}.")
-       |> assign(:stickers, Catalog.list_stickers())}
+       |> refresh_stickers()}
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Erreur lors de la modification du sticker.")}
@@ -388,7 +499,9 @@ defmodule StickerShopWeb.Admin.OrderLive do
           {:noreply,
            socket
            |> put_flash(:info, "Sticker supprimé du catalogue.")
-           |> assign(:stickers, Catalog.list_stickers())}
+           |> assign(:active_admin_sticker, nil)
+           |> assign(:edit_sticker_form, nil)
+           |> refresh_stickers()}
 
         {:error, _changeset} ->
           {:noreply,
@@ -414,7 +527,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
       {:noreply,
        socket
        |> put_flash(:info, "Catégorie de « #{updated.name} » mise à jour : #{label}.")
-       |> assign(:stickers, Catalog.list_stickers())}
+       |> refresh_stickers()}
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Impossible de modifier la catégorie.")}
@@ -422,24 +535,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
   end
 
   def handle_event("start_edit_sticker", %{"id" => raw_id}, socket) do
-    with {sticker_id, ""} <- Integer.parse(raw_id),
-         %{} = sticker <- Catalog.get_sticker(sticker_id) do
-      edit_params = %{
-        "name" => sticker.name,
-        "price_euros" => format_price_input(sticker.unit_price_cents),
-        "width_mm" => Integer.to_string(sticker.width_mm),
-        "height_mm" => Integer.to_string(sticker.height_mm),
-        "single_size_only" => to_string(sticker.single_size_only)
-      }
-
-      {:noreply,
-       socket
-       |> assign(:editing_sticker_id, sticker.id)
-       |> assign(:edit_sticker_form, to_form(edit_params, as: :edit_sticker))}
-    else
-      _ ->
-        {:noreply, put_flash(socket, :error, "Sticker introuvable.")}
-    end
+    open_admin_sticker_modal(raw_id, socket)
   end
 
   def handle_event("validate_edit_sticker", %{"edit_sticker" => params}, socket) do
@@ -449,8 +545,25 @@ defmodule StickerShopWeb.Admin.OrderLive do
   def handle_event("cancel_edit_sticker", _params, socket) do
     {:noreply,
      socket
-     |> assign(:editing_sticker_id, nil)
+     |> assign(:active_admin_sticker, nil)
      |> assign(:edit_sticker_form, nil)}
+  end
+
+  def handle_event("toggle_new_sticker_tag", %{"tag" => tag}, socket) do
+    params = socket.assigns.new_sticker_form.params
+    updated_tags = toggle_tag_in_string(Map.get(params, "tags", ""), tag)
+    {:noreply, assign_new_sticker_form(socket, Map.put(params, "tags", updated_tags))}
+  end
+
+  def handle_event("toggle_edit_sticker_tag", %{"tag" => tag}, socket) do
+    if socket.assigns.edit_sticker_form do
+      params = socket.assigns.edit_sticker_form.params
+      updated_tags = toggle_tag_in_string(Map.get(params, "tags", ""), tag)
+      updated_params = Map.put(params, "tags", updated_tags)
+      {:noreply, assign(socket, :edit_sticker_form, to_form(updated_params, as: :edit_sticker))}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("auto_ratio_edit_sticker", %{"id" => raw_id}, socket) do
@@ -498,7 +611,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
         unit_price_cents: price_cents,
         width_mm: width_mm,
         height_mm: height_mm,
-        single_size_only: params["single_size_only"] == "true"
+        single_size_only: params["single_size_only"] == "true",
+        tags: Sticker.parse_tags(params["tags"] || "")
       }
 
       case Catalog.update_sticker(sticker, attrs) do
@@ -509,9 +623,9 @@ defmodule StickerShopWeb.Admin.OrderLive do
              :info,
              "Sticker « #{updated.name} » mis à jour (#{Catalog.format_price_cents(updated.unit_price_cents)} · #{updated.width_mm}×#{updated.height_mm} mm)."
            )
-           |> assign(:stickers, Catalog.list_stickers())
-           |> assign(:editing_sticker_id, nil)
-           |> assign(:edit_sticker_form, nil)}
+           |> assign(:active_admin_sticker, nil)
+           |> assign(:edit_sticker_form, nil)
+           |> refresh_stickers()}
 
         {:error, changeset} ->
           msg =
@@ -616,6 +730,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
         width_mm: width_mm,
         height_mm: height_mm,
         single_size_only: params["single_size_only"] == "true",
+        tags: Sticker.parse_tags(params["tags"] || ""),
         active: true
       }
 
@@ -624,7 +739,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
           {:noreply,
            socket
            |> put_flash(:info, "Nouveau sticker « #{new_sticker.name} » ajouté au catalogue !")
-           |> assign(:stickers, Catalog.list_stickers())
+           |> refresh_stickers()
            |> assign(:detected_image_ratio, nil)
            |> assign_new_sticker_form(%{})}
 
@@ -662,6 +777,213 @@ defmodule StickerShopWeb.Admin.OrderLive do
          |> put_flash(:error, "Vérifie les informations saisies (nom, prix et dimensions).")
          |> assign_new_sticker_form(params)}
     end
+  end
+
+  # --- Gestion des Promos, Tarifs Dégressifs & Codes ---
+
+  def handle_event("validate_promo", %{"new_promo" => params}, socket) do
+    tiers = extract_tiers_from_params(params["tiers"], socket.assigns.promo_tiers)
+
+    {:noreply,
+     socket
+     |> assign(:promo_tiers, tiers)
+     |> assign_new_promo_form(params)}
+  end
+
+  def handle_event("add_promo_tier", _params, socket) do
+    tiers = socket.assigns.promo_tiers
+
+    last_qty =
+      tiers
+      |> Enum.map(fn t ->
+        case Integer.parse(to_string(Map.get(t, "min_qty", "0"))) do
+          {n, ""} -> n
+          _ -> 0
+        end
+      end)
+      |> Enum.max(fn -> 0 end)
+
+    new_tier = %{
+      "min_qty" => Integer.to_string(max(1, last_qty + 5)),
+      "discount_percent" => "20"
+    }
+
+    {:noreply, assign(socket, :promo_tiers, tiers ++ [new_tier])}
+  end
+
+  def handle_event("remove_promo_tier", %{"index" => raw_idx}, socket) do
+    tiers = socket.assigns.promo_tiers
+
+    case Integer.parse(raw_idx) do
+      {idx, ""} when length(tiers) > 1 ->
+        {:noreply, assign(socket, :promo_tiers, List.delete_at(tiers, idx))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("apply_progressive_preset", _params, socket) do
+    preset = [
+      %{"min_qty" => "5", "discount_percent" => "20"},
+      %{"min_qty" => "10", "discount_percent" => "35"},
+      %{"min_qty" => "20", "discount_percent" => "50"}
+    ]
+
+    {:noreply, assign(socket, :promo_tiers, preset)}
+  end
+
+  def handle_event("select_promo_tag", %{"tag" => tag}, socket) do
+    params =
+      socket.assigns.new_promo_form.params
+      |> Map.put("scope_type", "tag")
+      |> Map.put("target_tag", tag)
+
+    {:noreply, assign_new_promo_form(socket, params)}
+  end
+
+  def handle_event("toggle_promo_sticker", %{"id" => raw_id}, socket) do
+    case Integer.parse(raw_id) do
+      {id, ""} ->
+        ids = socket.assigns.promo_selected_sticker_ids
+
+        updated =
+          if id in ids do
+            List.delete(ids, id)
+          else
+            ids ++ [id]
+          end
+
+        {:noreply, assign(socket, :promo_selected_sticker_ids, updated)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("save_promo", %{"new_promo" => params}, socket) do
+    tiers = extract_tiers_from_params(params["tiers"], socket.assigns.promo_tiers)
+    auto_apply = params["auto_apply"] == "true"
+
+    attrs = %{
+      name: params["name"],
+      code: if(auto_apply, do: nil, else: params["code"]),
+      auto_apply: auto_apply,
+      scope_type: params["scope_type"] || "tag",
+      target_tag: params["target_tag"],
+      target_sticker_ids: socket.assigns.promo_selected_sticker_ids,
+      tiers: tiers,
+      active: true
+    }
+
+    case Promotions.create_promotion(attrs) do
+      {:ok, promo} ->
+        kind_label = if promo.auto_apply, do: "Automatique", else: "Code #{promo.code}"
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "Offre « #{promo.name} » (#{kind_label}) créée !")
+         |> assign(:promotions, Promotions.list_promotions())
+         |> assign(:promo_tiers, [%{"min_qty" => "1", "discount_percent" => "20"}])
+         |> assign(:promo_selected_sticker_ids, [])
+         |> assign_new_promo_form(%{})}
+
+      {:error, changeset} ->
+        msg =
+          changeset
+          |> Ecto.Changeset.traverse_errors(fn {m, _} -> m end)
+          |> Enum.map(fn {k, v} -> "#{k}: #{Enum.join(v, ", ")}" end)
+          |> Enum.join(" · ")
+
+        {:noreply,
+         socket
+         |> put_flash(:error, "Impossible de créer l'offre (#{msg}).")
+         |> assign(:promo_tiers, tiers)
+         |> assign_new_promo_form(params)}
+    end
+  end
+
+  def handle_event("toggle_promo", %{"id" => raw_id}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         promo when not is_nil(promo) <- Promotions.get_promotion(id),
+         {:ok, updated} <- Promotions.toggle_promotion_active(promo) do
+      status = if updated.active, do: "activée", else: "désactivée"
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Offre « #{updated.name} » #{status}.")
+       |> assign(:promotions, Promotions.list_promotions())}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de modifier cette offre.")}
+    end
+  end
+
+  def handle_event("delete_promo", %{"id" => raw_id}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         promo when not is_nil(promo) <- Promotions.get_promotion(id),
+         {:ok, deleted} <- Promotions.delete_promotion(promo) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Offre « #{deleted.name} » supprimée.")
+       |> assign(:promotions, Promotions.list_promotions())}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Offre introuvable.")}
+    end
+  end
+
+  def effective_payment_method(order) do
+    cond do
+      order.payment_method in ["cash", "wero", "rib"] ->
+        order.payment_method
+
+      is_binary(order.notes) and String.contains?(String.downcase(order.notes), "wero") ->
+        "wero"
+
+      is_binary(order.notes) and String.contains?(String.downcase(order.notes), "cash") ->
+        "cash"
+
+      is_binary(order.notes) and
+          (String.contains?(String.downcase(order.notes), "virement") or
+             String.contains?(String.downcase(order.notes), "rib")) ->
+        "rib"
+
+      true ->
+        nil
+    end
+  end
+
+  def payment_method_label("cash"), do: "Cash"
+  def payment_method_label("wero"), do: "Wero"
+  def payment_method_label("rib"), do: "Virement"
+  def payment_method_label(_), do: "Autre"
+
+  def promo_scope_description(%Promotion{scope_type: "tag", target_tag: tag}, _stickers) do
+    "Tag ##{tag}"
+  end
+
+  def promo_scope_description(
+        %Promotion{scope_type: "stickers", target_sticker_ids: ids},
+        _stickers
+      ) do
+    "#{length(ids || [])} sticker(s) sélectionné(s)"
+  end
+
+  def promo_scope_description(_, _stickers), do: "Toute la boutique"
+
+  def promo_matching_stickers_count(promo, stickers) do
+    Enum.count(stickers, &Promotion.applies_to_sticker?(promo, &1))
+  end
+
+  def format_tiers_summary(tiers) when is_list(tiers) do
+    Enum.map(tiers, fn t ->
+      "#{t["min_qty"]}+ → -#{t["discount_percent"]}%"
+    end)
+  end
+
+  def active_promotions_count(promotions) when is_list(promotions) do
+    Enum.count(promotions, & &1.active)
   end
 
   def item_format_label(item) do
@@ -721,6 +1043,88 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
   end
 
+  defp open_admin_sticker_modal(raw_id, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %{} = sticker <- Catalog.get_sticker(sticker_id) do
+      {:noreply, assign_admin_modal_sticker(socket, sticker)}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Sticker introuvable.")}
+    end
+  end
+
+  defp assign_admin_modal_sticker(socket, %{} = sticker) do
+    edit_params = %{
+      "name" => sticker.name,
+      "price_euros" => format_price_input(sticker.unit_price_cents),
+      "width_mm" => Integer.to_string(sticker.width_mm),
+      "height_mm" => Integer.to_string(sticker.height_mm),
+      "single_size_only" => to_string(sticker.single_size_only),
+      "tags" => Sticker.format_tags(sticker.tags || [])
+    }
+
+    socket
+    |> assign(:active_admin_sticker, sticker)
+    |> assign(:edit_sticker_form, to_form(edit_params, as: :edit_sticker))
+  end
+
+  defp refresh_stickers(socket) do
+    stickers = Catalog.list_stickers()
+    all_tags = Catalog.list_all_tags()
+
+    filtered =
+      filter_admin_stickers(
+        stickers,
+        socket.assigns.admin_sticker_category,
+        socket.assigns.admin_sticker_search
+      )
+
+    active_sticker =
+      case socket.assigns.active_admin_sticker do
+        nil -> nil
+        cur -> Enum.find(stickers, &(&1.id == cur.id))
+      end
+
+    socket
+    |> assign(:stickers, stickers)
+    |> assign(:all_tags, all_tags)
+    |> assign(:filtered_admin_stickers, filtered)
+    |> assign(:active_admin_sticker, active_sticker)
+  end
+
+  defp filter_admin_stickers(stickers, category, search_query) do
+    query =
+      search_query
+      |> to_string()
+      |> String.trim()
+      |> String.downcase()
+
+    Enum.filter(stickers, fn s ->
+      cat_ok = category == "all" or s.category == category
+
+      search_ok =
+        query == "" or
+          String.contains?(String.downcase(s.name), query) or
+          Enum.any?(s.tags || [], &String.contains?(String.downcase(&1), query))
+
+      cat_ok and search_ok
+    end)
+  end
+
+  defp toggle_tag_in_string(current_str, tag) do
+    normalized = Sticker.normalize_tag(tag)
+    existing = Sticker.parse_tags(current_str || "")
+
+    updated =
+      cond do
+        is_nil(normalized) -> existing
+        normalized in existing -> List.delete(existing, normalized)
+        true -> existing ++ [normalized]
+      end
+
+    Sticker.format_tags(updated)
+  end
+
   defp assign_new_sticker_form(socket, params) do
     default_params = %{
       "name" => "",
@@ -729,12 +1133,54 @@ defmodule StickerShopWeb.Admin.OrderLive do
       "width_mm" => Integer.to_string(@default_slot_size),
       "height_mm" => Integer.to_string(@default_slot_size),
       "single_size_only" => "false",
-      "keep_ratio" => "true"
+      "keep_ratio" => "true",
+      "tags" => ""
     }
 
     form_params = Map.merge(default_params, params)
     assign(socket, :new_sticker_form, to_form(form_params, as: :new_sticker))
   end
+
+  defp assign_new_promo_form(socket, params) do
+    default_params = %{
+      "name" => "",
+      "code" => "",
+      "auto_apply" => "false",
+      "scope_type" => "tag",
+      "target_tag" => ""
+    }
+
+    form_params = Map.merge(default_params, params)
+    assign(socket, :new_promo_form, to_form(form_params, as: :new_promo))
+  end
+
+  defp extract_tiers_from_params(tiers_param, _fallback) when is_map(tiers_param) do
+    tiers_param
+    |> Enum.sort_by(fn {k, _v} ->
+      case Integer.parse(to_string(k)) do
+        {idx, ""} -> idx
+        _ -> 999
+      end
+    end)
+    |> Enum.map(fn {_k, v} ->
+      %{
+        "min_qty" => to_string(Map.get(v, "min_qty", "")),
+        "discount_percent" => to_string(Map.get(v, "discount_percent", ""))
+      }
+    end)
+  end
+
+  defp extract_tiers_from_params(tiers_param, _fallback) when is_list(tiers_param) do
+    Enum.map(tiers_param, fn v ->
+      %{
+        "min_qty" => to_string(Map.get(v, "min_qty") || Map.get(v, :min_qty) || ""),
+        "discount_percent" =>
+          to_string(Map.get(v, "discount_percent") || Map.get(v, :discount_percent) || "")
+      }
+    end)
+  end
+
+  defp extract_tiers_from_params(_, fallback), do: fallback
 
   defp suggest_dimensions_from_ratio(ratio) do
     cond do
@@ -819,6 +1265,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     fulfilled_orders = Enum.filter(all_orders, &(&1.status == :fulfilled))
     cancelled_orders = Enum.filter(all_orders, &(&1.status == :cancelled))
     pending_stickers_count = Orders.count_stickers_in_orders(pending_orders)
+    payment_summary = Orders.payment_summary(all_orders)
 
     socket
     |> assign(:all_orders_count, length(all_orders))
@@ -826,6 +1273,9 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:printed_orders_count, length(printed_orders))
     |> assign(:fulfilled_orders_count, length(fulfilled_orders))
     |> assign(:cancelled_orders_count, length(cancelled_orders))
+    |> assign(:unpaid_orders_count, payment_summary.unpaid_count)
+    |> assign(:paid_orders_count, payment_summary.paid_count)
+    |> assign(:payment_summary, payment_summary)
     |> assign(:pending_stickers_count, pending_stickers_count)
     |> assign(:estimated_pages, SheetPacker.estimate_pages_for_orders(pending_orders))
   end
@@ -837,6 +1287,12 @@ defmodule StickerShopWeb.Admin.OrderLive do
   end
 
   defp refresh_orders(socket, :all), do: assign(socket, :orders, Orders.list_orders())
+
+  defp refresh_orders(socket, :unpaid),
+    do: assign(socket, :orders, Orders.list_orders(payment: :unpaid))
+
+  defp refresh_orders(socket, :paid),
+    do: assign(socket, :orders, Orders.list_orders(payment: :paid))
 
   defp refresh_orders(socket, status) when is_atom(status) do
     assign(socket, :orders, Orders.list_orders(status: status))

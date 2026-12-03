@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -13,28 +13,38 @@
       (() => {
         const systemTheme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
-        const setTheme = (theme) => {
+        const applyTheme = (theme) => {
           if (theme === "system") {
-            localStorage.removeItem("phx:theme");
             document.documentElement.setAttribute("data-theme", systemTheme());
             document.documentElement.setAttribute("data-theme-source", "system");
+          } else if (theme === "dark") {
+            document.documentElement.setAttribute("data-theme", "dark");
+            document.documentElement.setAttribute("data-theme-source", "user");
           } else {
-            localStorage.setItem("phx:theme", theme);
-            document.documentElement.setAttribute("data-theme", theme);
+            document.documentElement.setAttribute("data-theme", "light");
             document.documentElement.setAttribute("data-theme-source", "user");
           }
         };
-        if (!document.documentElement.hasAttribute("data-theme")) {
-          setTheme(localStorage.getItem("phx:theme") || "system");
+
+        const setTheme = (theme) => {
+          if (theme === "system" || theme === "dark" || theme === "light") {
+            localStorage.setItem("phx:theme", theme);
+          } else {
+            localStorage.removeItem("phx:theme");
+          }
+          applyTheme(theme || "light");
+        };
+
+        if (!document.documentElement.hasAttribute("data-theme-source")) {
+          applyTheme(localStorage.getItem("phx:theme") || "light");
         }
-        window.addEventListener("storage", (e) => e.key === "phx:theme" && setTheme(e.newValue || "system"));
+        window.addEventListener("storage", (e) => e.key === "phx:theme" && applyTheme(e.newValue || "light"));
         window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
 
-        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
           if (document.documentElement.getAttribute("data-theme-source") === "system") {
             document.documentElement.setAttribute("data-theme", systemTheme());
           }
-        
         });
       })();
     </script>

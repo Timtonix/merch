@@ -76,11 +76,14 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     view |> element("#tab-stickers-btn") |> render_click()
 
     assert has_element?(view, "#new-sticker-form")
-    assert has_element?(view, "#admin-sticker-#{sticker.id}")
-    assert has_element?(view, "#admin-sticker-#{sticker.id}", "Actif")
+    assert has_element?(view, "#admin-sticker-tile-#{sticker.id}")
+
+    view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
+    assert has_element?(view, "#admin-sticker-modal", "Actif")
 
     view |> element("#toggle-sticker-#{sticker.id}") |> render_click()
 
+    assert has_element?(view, "#admin-sticker-modal", "Inactif")
     assert has_element?(view, "#admin-sticker-#{sticker.id}", "Inactif")
     assert Catalog.get_sticker!(sticker.id).active == false
   end
@@ -203,6 +206,10 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     # Le sticker est initialement en catégorie general
     assert Catalog.get_sticker!(sticker.id).category == "general"
 
+    # Ouverture de la popup de gestion du sticker
+    view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
+    assert has_element?(view, "#admin-sticker-modal")
+
     # Passage en Bicus
     view |> element("#sticker-#{sticker.id}-cat-bicus") |> render_click()
     assert Catalog.get_sticker!(sticker.id).category == "bicus"
@@ -250,8 +257,10 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
 
     assert File.exists?(source_path)
 
+    view |> element("#admin-sticker-tile-#{created.id}") |> render_click()
     view |> element("#delete-sticker-#{created.id}") |> render_click()
 
+    refute has_element?(view, "#admin-sticker-modal")
     assert render(view) =~ "Sticker supprimé du catalogue."
     assert is_nil(Catalog.get_sticker(created.id))
     refute File.exists?(source_path)
@@ -279,7 +288,8 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert render(view) =~ "Catégorie « Collectif » (privée 🔒) créée !"
     assert has_element?(view, "#admin-category-collectif")
 
-    # Assigne le sticker existant à cette nouvelle catégorie
+    # Ouvre le sticker en popup et l'assigne à cette nouvelle catégorie
+    view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
     view |> element("#sticker-#{sticker.id}-cat-collectif") |> render_click()
     assert Catalog.get_sticker!(sticker.id).category == "collectif"
 
@@ -336,7 +346,7 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert is_nil(Catalog.get_bonus_sticker(created.id))
   end
 
-  test "edits price, name, dimensions and single_size_only on existing sticker and detects upload ratio",
+  test "edits price, name, dimensions, single_size_only and tags on existing sticker via popup modal and detects upload ratio",
        %{conn: conn, sticker: sticker} do
     conn = admin_conn(conn)
     {:ok, view, _html} = live(conn, ~p"/admin")
@@ -373,8 +383,9 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
              ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="40"])
            )
 
-    # 2. Ouverture de l'éditeur inline sur un sticker existant
-    view |> element("#edit-sticker-#{sticker.id}") |> render_click()
+    # 2. Ouverture de la popup de gestion sur un sticker existant
+    view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
+    assert has_element?(view, "#admin-sticker-modal")
     assert has_element?(view, "#edit-sticker-form-#{sticker.id}")
 
     view
@@ -384,13 +395,16 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
         "price_euros" => "0.45",
         "width_mm" => "120",
         "height_mm" => "35",
-        "single_size_only" => "true"
+        "single_size_only" => "true",
+        "tags" => "militant, luttes"
       }
     )
     |> render_submit()
 
-    assert render(view) =~ "Phoenix V2"
-    assert render(view) =~ "0,45 €"
+    refute has_element?(view, "#admin-sticker-modal")
+    assert has_element?(view, "#admin-sticker-tile-#{sticker.id}", "Phoenix V2")
+    assert has_element?(view, "#admin-sticker-tile-#{sticker.id}", "0,45 €")
+    assert has_element?(view, "#admin-sticker-tile-#{sticker.id}", "#militant")
 
     updated = Catalog.get_sticker!(sticker.id)
     assert updated.name == "Phoenix V2"
@@ -398,5 +412,122 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert updated.width_mm == 120
     assert updated.height_mm == 35
     assert updated.single_size_only == true
+    assert updated.tags == ["militant", "luttes"]
+
+    # Recherche dans la grille admin par tag
+    view
+    |> form("#admin-sticker-search-form", %{"query" => "luttes"})
+    |> render_change()
+
+    assert has_element?(view, "#admin-sticker-tile-#{sticker.id}")
+  end
+
+  test "tracks payment status, payment method and filters unpaid orders in admin dashboard", %{
+    conn: conn,
+    order1: order1,
+    order2: order2
+  } do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    # 3 * 2,00 € = 6,00 € et 9 * 2,00 € = 18,00 € -> 24,00 € à encaisser au départ
+    assert has_element?(view, "#payment-summary-banner")
+    assert has_element?(view, "#summary-paid-amount", "0,00 €")
+    assert has_element?(view, "#summary-unpaid-amount", "24,00 €")
+
+    # Valide le paiement de la commande 1 et règle le moyen sur Wero
+    view |> element("#toggle-paid-#{order1.id}") |> render_click()
+    view |> element("#order-#{order1.id}-method-wero") |> render_click()
+
+    assert has_element?(view, "#toggle-paid-#{order1.id}", "Payé ✓")
+    assert has_element?(view, "#summary-paid-amount", "6,00 €")
+    assert has_element?(view, "#summary-unpaid-amount", "18,00 €")
+
+    o1_db = Orders.get_order!(order1.id)
+    assert o1_db.paid == true
+    assert o1_db.payment_method == "wero"
+
+    # Filtre "À encaisser" -> ne montre plus que order2
+    view |> element("#filter-status-unpaid") |> render_click()
+    refute has_element?(view, "#order-card-#{order1.id}")
+    assert has_element?(view, "#order-card-#{order2.id}")
+
+    # Filtre "Payées" -> ne montre plus que order1
+    view |> element("#filter-status-paid") |> render_click()
+    assert has_element?(view, "#order-card-#{order1.id}")
+    refute has_element?(view, "#order-card-#{order2.id}")
+  end
+
+  test "creates, toggles and deletes progressive volume promos and promo codes", %{
+    conn: conn,
+    sticker: sticker
+  } do
+    alias StickerShop.Promotions
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    view |> element("#tab-promos-btn") |> render_click()
+    assert has_element?(view, "#new-promo-form")
+
+    # 1. Tarif dégressif automatique par tag (#militant) avec preset 5 / 10 / 20
+    view |> element("#preset-progressive-tiers-btn") |> render_click()
+
+    view
+    |> form("#new-promo-form",
+      new_promo: %{
+        "name" => "Tarif Militant",
+        "auto_apply" => "true",
+        "scope_type" => "tag",
+        "target_tag" => "militant"
+      }
+    )
+    |> render_submit()
+
+    assert render(view) =~ "Offre « Tarif Militant » (Automatique) créée !"
+    assert [auto_promo] = Promotions.list_promotions()
+    assert auto_promo.auto_apply == true
+    assert auto_promo.target_tag == "militant"
+    assert has_element?(view, "#admin-promo-#{auto_promo.id}", "5+ → -20%")
+    assert has_element?(view, "#admin-promo-#{auto_promo.id}", "10+ → -35%")
+    assert has_element?(view, "#admin-promo-#{auto_promo.id}", "20+ → -50%")
+
+    # 2. Code promo ciblant une sélection manuelle de stickers
+    view
+    |> form("#new-promo-form",
+      new_promo: %{
+        "name" => "Code Phoenix",
+        "auto_apply" => "false",
+        "code" => "PHOENIX25",
+        "scope_type" => "stickers"
+      }
+    )
+    |> render_change()
+
+    view |> element("#promo-pick-sticker-#{sticker.id}") |> render_click()
+
+    view
+    |> form("#new-promo-form",
+      new_promo: %{
+        "name" => "Code Phoenix",
+        "auto_apply" => "false",
+        "code" => "PHOENIX25",
+        "scope_type" => "stickers",
+        "tiers" => %{"0" => %{"min_qty" => "1", "discount_percent" => "25"}}
+      }
+    )
+    |> render_submit()
+
+    assert render(view) =~ "Offre « Code Phoenix » (Code PHOENIX25) créée !"
+    code_promo = Promotions.get_active_by_code("PHOENIX25")
+    assert code_promo != nil
+    assert code_promo.target_sticker_ids == [sticker.id]
+
+    # Toggle actif -> inactif puis suppression
+    view |> element("#toggle-promo-#{code_promo.id}") |> render_click()
+    assert Promotions.get_promotion!(code_promo.id).active == false
+
+    view |> element("#delete-promo-#{code_promo.id}") |> render_click()
+    assert is_nil(Promotions.get_promotion(code_promo.id))
   end
 end

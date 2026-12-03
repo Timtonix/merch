@@ -11,6 +11,7 @@ defmodule StickerShop.Orders do
   alias StickerShop.Catalog.Formats
   alias StickerShop.Catalog.Sticker
   alias StickerShop.Orders.{Order, OrderItem, OrderNotifier}
+  alias StickerShop.Promotions
 
   def list_orders(criteria \\ []) do
     base_query =
@@ -22,6 +23,12 @@ defmodule StickerShop.Orders do
       {:status, status}, query
       when status in [:pending, :confirmed, :printed, :fulfilled, :cancelled] ->
         from q in query, where: q.status == ^status
+
+      {:payment, :unpaid}, query ->
+        from q in query, where: q.paid == false and q.status != :cancelled
+
+      {:payment, :paid}, query ->
+        from q in query, where: q.paid == true and q.status != :cancelled
 
       _, query ->
         query
@@ -96,12 +103,22 @@ defmodule StickerShop.Orders do
       build_order_items(items)
     end)
     |> Multi.insert(:order, fn %{validated_items: validated_items} ->
-      total_cents = Enum.reduce(validated_items, 0, &(&1.line_total + &2))
+      raw_promo_code = Map.get(attrs, :promo_code) || Map.get(attrs, "promo_code")
+
+      eval =
+        Promotions.evaluate_cart(
+          validated_items,
+          Promotions.list_active_promotions(),
+          raw_promo_code
+        )
 
       %Order{}
       |> Order.changeset(attrs)
       |> Ecto.Changeset.put_change(:status, :pending)
-      |> Ecto.Changeset.put_change(:total_cents, total_cents)
+      |> Ecto.Changeset.put_change(:subtotal_cents, eval.subtotal_cents)
+      |> Ecto.Changeset.put_change(:discount_cents, eval.discount_cents)
+      |> Ecto.Changeset.put_change(:total_cents, eval.total_cents)
+      |> Ecto.Changeset.put_change(:promo_code, eval.promo_label)
     end)
     |> Multi.insert_all(:order_items, OrderItem, fn %{
                                                       order: order,
@@ -158,6 +175,53 @@ defmodule StickerShop.Orders do
     end
   end
 
+  def toggle_order_paid(%Order{} = order) do
+    new_paid = not order.paid
+    paid_at = if new_paid, do: DateTime.utc_now() |> DateTime.truncate(:second), else: nil
+
+    update_order_payment(order, %{paid: new_paid, paid_at: paid_at})
+  end
+
+  def update_order_payment(%Order{} = order, attrs) do
+    case order
+         |> Order.payment_changeset(attrs)
+         |> Repo.update() do
+      {:ok, updated} ->
+        {:ok, Repo.preload(updated, order_items: :sticker)}
+
+      error ->
+        error
+    end
+  end
+
+  def payment_summary(orders) when is_list(orders) do
+    non_cancelled = Enum.reject(orders, &(&1.status == :cancelled))
+    {paid_orders, unpaid_orders} = Enum.split_with(non_cancelled, & &1.paid)
+
+    paid_cents = Enum.reduce(paid_orders, 0, &(&1.total_cents + &2))
+    unpaid_cents = Enum.reduce(unpaid_orders, 0, &(&1.total_cents + &2))
+    total_cents = paid_cents + unpaid_cents
+    paid_percent = if total_cents > 0, do: round(paid_cents * 100 / total_cents), else: 0
+
+    by_method =
+      Enum.reduce(paid_orders, %{"cash" => 0, "wero" => 0, "rib" => 0, "other" => 0}, fn o, acc ->
+        key =
+          if o.payment_method in Order.payment_methods(), do: o.payment_method, else: "other"
+
+        Map.update!(acc, key, &(&1 + o.total_cents))
+      end)
+
+    %{
+      paid_cents: paid_cents,
+      unpaid_cents: unpaid_cents,
+      total_cents: total_cents,
+      paid_count: length(paid_orders),
+      unpaid_count: length(unpaid_orders),
+      paid_percent: paid_percent,
+      by_method: by_method
+    }
+  end
+
   def change_order(%Order{} = order, attrs \\ %{}) do
     Order.changeset(order, attrs)
   end
@@ -194,6 +258,7 @@ defmodule StickerShop.Orders do
 
       {:ok,
        %{
+         sticker: sticker,
          sticker_id: sticker.id,
          format: format.id,
          width_mm: format.width_mm,

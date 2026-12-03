@@ -59,6 +59,13 @@ defmodule StickerShop.Catalog do
     |> Repo.delete()
   end
 
+  def list_all_tags do
+    list_stickers()
+    |> Enum.flat_map(&(&1.tags || []))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
   # --- Categories ---
 
   @doc """

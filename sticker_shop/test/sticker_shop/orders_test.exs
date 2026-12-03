@@ -6,6 +6,7 @@ defmodule StickerShop.OrdersTest do
   alias StickerShop.Catalog
   alias StickerShop.Orders
   alias StickerShop.Orders.Order
+  alias StickerShop.Promotions
 
   describe "orders" do
     setup do
@@ -213,6 +214,98 @@ defmodule StickerShop.OrdersTest do
       assert fixed_item.width_mm == 80
       assert fixed_item.height_mm == 20
       assert fixed_item.unit_price_cents == 50
+    end
+
+    test "tracks payment status, payment method, and computes payment_summary/1 excluding cancelled orders",
+         %{sticker: sticker} do
+      {:ok, o1} =
+        Orders.create_order(
+          %{customer_name: "Alice", customer_email: "alice@example.com", payment_method: "wero"},
+          [%{sticker_id: sticker.id, quantity: 2}]
+        )
+
+      {:ok, o2} =
+        Orders.create_order(
+          %{customer_name: "Bob", customer_email: "bob@example.com", payment_method: "cash"},
+          [%{sticker_id: sticker.id, quantity: 3}]
+        )
+
+      {:ok, o3} =
+        Orders.create_order(
+          %{customer_name: "Charlie", customer_email: "charlie@example.com"},
+          [%{sticker_id: sticker.id, quantity: 5}]
+        )
+
+      {:ok, o3_cancelled} = Orders.update_order_status(o3, :cancelled)
+      assert o3_cancelled.status == :cancelled
+
+      assert o1.paid == false
+      assert {:ok, o1_paid} = Orders.toggle_order_paid(o1)
+      assert o1_paid.paid == true
+      assert o1_paid.paid_at != nil
+
+      assert [unpaid] = Orders.list_orders(payment: :unpaid)
+      assert unpaid.id == o2.id
+
+      assert [paid] = Orders.list_orders(payment: :paid)
+      assert paid.id == o1.id
+
+      summary = Orders.payment_summary(Orders.list_orders())
+      assert summary.paid_cents == 400
+      assert summary.unpaid_cents == 600
+      assert summary.total_cents == 1000
+      assert summary.paid_count == 1
+      assert summary.unpaid_count == 1
+      assert summary.paid_percent == 40
+      assert summary.by_method["wero"] == 400
+    end
+
+    test "create_order/2 applies active progressive auto promo and promo_code and notes discount in confirmation email" do
+      {:ok, s1} =
+        Catalog.create_sticker(%{
+          name: "Militant Alpha",
+          unit_price_cents: 100,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60,
+          tags: ["militant"]
+        })
+
+      {:ok, _promo} =
+        Promotions.create_promotion(%{
+          name: "Tarif Militant",
+          auto_apply: false,
+          code: "LUTTE",
+          scope_type: "tag",
+          target_tag: "militant",
+          tiers: [
+            %{"min_qty" => 5, "discount_percent" => 20},
+            %{"min_qty" => 10, "discount_percent" => 40}
+          ]
+        })
+
+      {:ok, order} =
+        Orders.create_order(
+          %{
+            customer_name: "Sam",
+            customer_email: "sam@example.com",
+            promo_code: "lutte",
+            payment_method: "cash"
+          },
+          [%{sticker_id: s1.id, quantity: 10}]
+        )
+
+      assert order.subtotal_cents == 1000
+      assert order.discount_cents == 400
+      assert order.total_cents == 600
+      assert order.promo_code == "LUTTE"
+      assert order.payment_method == "cash"
+
+      assert_email_sent(fn email ->
+        assert email.html_body =~ "Sous-total"
+        assert email.html_body =~ "Réduction (LUTTE)"
+        assert email.html_body =~ "6,00 €"
+      end)
     end
   end
 end
