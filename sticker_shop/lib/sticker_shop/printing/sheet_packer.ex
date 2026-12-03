@@ -1,12 +1,12 @@
 defmodule StickerShop.Printing.SheetPacker do
   @moduledoc """
-  Algorithme d'imposition 2D compact (MaxRects) pour regrouper les stickers de plusieurs
-  commandes sur des planches A4 standards (210 × 297 mm) avec marges minimales (4 mm / 5,5 mm)
-  et espacement inter-stickers réduit (2 mm).
+  Algorithme d'imposition 2D compact (MaxRects avec rotation automatique 90°) pour regrouper
+  les stickers de plusieurs commandes et de toutes dimensions sur des planches A4 standards
+  (210 × 297 mm) avec marges minimales (4 mm / 5,5 mm) et espacement réduit (2 mm).
 
-  Mélange intelligemment tous les formats sur les mêmes pages A4 pour éliminer le gaspillage,
-  et peut combler automatiquement les espaces perdus des feuilles pleines avec des stickers bonus
-  (ex. `insantifa.png` en 80 × 18 mm, ou plusieurs stickers bonus en rotation automatique).
+  Mélange intelligemment carrés, bandeaux horizontaux/verticaux et tous formats sur les mêmes
+  pages A4 pour éliminer le gaspillage, pivote à 90° lorsque cela permet d'économiser de la place,
+  et comble automatiquement les espaces perdus des feuilles pleines avec des stickers bonus.
   """
 
   alias StickerShop.Catalog.Formats
@@ -35,10 +35,10 @@ defmodule StickerShop.Printing.SheetPacker do
       |> Enum.flat_map(fn order ->
         Enum.flat_map(order.order_items, fn item ->
           format_id = item.format || Formats.default_id()
-          format = Formats.get(format_id)
+          {def_w, def_h} = Formats.dimensions_for(item.sticker, format_id)
 
-          width_mm = item.width_mm || format.width_mm || 60
-          height_mm = item.height_mm || format.height_mm || 60
+          width_mm = item.width_mm || def_w || 60
+          height_mm = item.height_mm || def_h || 60
 
           for _ <- 1..item.quantity do
             %{
@@ -48,6 +48,7 @@ defmodule StickerShop.Printing.SheetPacker do
               format: format_id,
               width_mm: width_mm * 1.0,
               height_mm: height_mm * 1.0,
+              rotated?: false,
               bonus?: false
             }
           end
@@ -91,6 +92,7 @@ defmodule StickerShop.Printing.SheetPacker do
           |> Map.put(:format, format_id)
           |> Map.put(:width_mm, w)
           |> Map.put(:height_mm, h)
+          |> Map.put_new(:rotated?, false)
           |> Map.put_new(:bonus?, false)
         end)
 
@@ -135,11 +137,21 @@ defmodule StickerShop.Printing.SheetPacker do
     end
   end
 
-  # Pages dédiées pour posters A4 (1 par page centrée, jamais de bonus)
+  # Pages dédiées pour posters A4 (1 par page centrée, pivoté à 90° si bandeau large > largeur A4)
   defp build_poster_pages(posters) do
+    usable_w = @page_width_mm - 2.0 * @margin_x_mm
+    usable_h = @page_height_mm - 2.0 * @margin_y_mm
+
     Enum.map(posters, fn item ->
-      w = min(item.width_mm, @page_width_mm - 2.0 * @margin_x_mm)
-      h = min(item.height_mm, @page_height_mm - 2.0 * @margin_y_mm)
+      {cw, ch} = clamp_item_to_a4(item.width_mm, item.height_mm, usable_w, usable_h)
+
+      {w, h, rotated?} =
+        if cw > ch and cw > usable_w do
+          {Float.round(ch, 2), Float.round(cw, 2), true}
+        else
+          {Float.round(min(cw, usable_w), 2), Float.round(min(ch, usable_h), 2), false}
+        end
+
       x = Float.round((@page_width_mm - w) / 2.0, 2)
       y = Float.round((@page_height_mm - h) / 2.0, 2)
 
@@ -150,6 +162,7 @@ defmodule StickerShop.Printing.SheetPacker do
           y_mm: y,
           width_mm: w,
           height_mm: h,
+          rotated?: rotated?,
           bonus?: false
         })
 
@@ -164,15 +177,13 @@ defmodule StickerShop.Printing.SheetPacker do
     end)
   end
 
-  # Bin-Packing 2D MaxRects (First-Fit Decreasing par aire décroissante)
+  # Bin-Packing 2D MaxRects avec rotation automatique 90° (First-Fit Decreasing par aire)
   defp pack_2d_pages([], _margin_x, _margin_y, _spacing, _fill_bonus?, _bonus_stickers), do: []
 
   defp pack_2d_pages(items, margin_x, margin_y, spacing, fill_bonus?, bonus_stickers) do
     usable_w = @page_width_mm - 2.0 * margin_x
     usable_h = @page_height_mm - 2.0 * margin_y
 
-    # Canvas virtuel étendu d'un `spacing` sur la droite et le bas afin que chaque item
-    # occupe (w + spacing) × (h + spacing) tout en pouvant toucher le bord utile exact.
     initial_free_rect = %{
       x: margin_x,
       y: margin_y,
@@ -180,7 +191,6 @@ defmodule StickerShop.Printing.SheetPacker do
       h: usable_h + spacing
     }
 
-    # Tri décroissant par surface (les grands 14×14, puis 10×10, puis 6×6)
     sorted_items =
       Enum.sort_by(items, fn item ->
         {-item.width_mm * item.height_mm, -max(item.width_mm, item.height_mm)}
@@ -188,24 +198,22 @@ defmodule StickerShop.Printing.SheetPacker do
 
     bins =
       Enum.reduce(sorted_items, [], fn item, acc_bins ->
-        clamped_w = min(item.width_mm, usable_w)
-        clamped_h = min(item.height_mm, usable_h)
-        item = %{item | width_mm: clamped_w, height_mm: clamped_h}
-        foot_w = clamped_w + spacing
-        foot_h = clamped_h + spacing
+        {clamped_w, clamped_h} =
+          clamp_item_to_a4(item.width_mm, item.height_mm, usable_w, usable_h)
 
-        case insert_into_existing_bins(acc_bins, item, foot_w, foot_h) do
+        item = %{item | width_mm: clamped_w, height_mm: clamped_h}
+
+        case insert_into_existing_bins(acc_bins, item, spacing) do
           {:ok, updated_bins} ->
             updated_bins
 
           :no_fit ->
             new_bin = %{free_rects: [initial_free_rect], items: []}
-            {:ok, placed_bin} = place_in_bin(new_bin, item, foot_w, foot_h)
+            {:ok, placed_bin} = place_in_bin(new_bin, item, spacing)
             acc_bins ++ [placed_bin]
         end
       end)
 
-    # Remplissage optionnel des espaces perdus sur les feuilles PLEINES uniquement
     normalized_bonuses = normalize_bonus_stickers(bonus_stickers, usable_w, usable_h)
 
     {final_bins, _rotation_idx} =
@@ -237,6 +245,18 @@ defmodule StickerShop.Printing.SheetPacker do
     end)
   end
 
+  defp clamp_item_to_a4(w, h, usable_w, usable_h) do
+    short_side = min(w, h)
+    long_side = max(w, h)
+
+    if short_side <= usable_w + @epsilon and long_side <= usable_h + @epsilon do
+      {w, h}
+    else
+      factor = min(usable_w / short_side, usable_h / long_side)
+      {Float.round(w * factor, 2), Float.round(h * factor, 2)}
+    end
+  end
+
   defp normalize_bonus_stickers(bonus_stickers, usable_w, usable_h)
        when is_list(bonus_stickers) do
     bonus_stickers
@@ -244,8 +264,9 @@ defmodule StickerShop.Printing.SheetPacker do
       is_map(b) and is_binary(Map.get(b, :image_path)) and Map.get(b, :active, true)
     end)
     |> Enum.map(fn b ->
-      w = min((Map.get(b, :width_mm) || 80) * 1.0, usable_w)
-      h = min((Map.get(b, :height_mm) || 18) * 1.0, usable_h)
+      raw_w = (Map.get(b, :width_mm) || 80) * 1.0
+      raw_h = (Map.get(b, :height_mm) || 18) * 1.0
+      {w, h} = clamp_item_to_a4(raw_w, raw_h, usable_w, usable_h)
 
       %{
         order_id: nil,
@@ -260,6 +281,7 @@ defmodule StickerShop.Printing.SheetPacker do
         format: "bonus_filler",
         width_mm: w,
         height_mm: h,
+        rotated?: false,
         bonus?: true
       }
     end)
@@ -298,10 +320,8 @@ defmodule StickerShop.Printing.SheetPacker do
   defp try_place_next_bonus(bin, bonuses, count, rot_idx, tried, spacing) do
     idx = rem(rot_idx + tried, count)
     bonus = Enum.at(bonuses, idx)
-    fw = bonus.width_mm + spacing
-    fh = bonus.height_mm + spacing
 
-    case place_in_bin(bin, bonus, fw, fh) do
+    case place_in_bin(bin, bonus, spacing) do
       {:ok, updated_bin} ->
         {:ok, updated_bin, rem(idx + 1, count)}
 
@@ -310,44 +330,59 @@ defmodule StickerShop.Printing.SheetPacker do
     end
   end
 
-  defp insert_into_existing_bins([], _item, _fw, _fh), do: :no_fit
+  defp insert_into_existing_bins([], _item, _spacing), do: :no_fit
 
-  defp insert_into_existing_bins([bin | rest], item, fw, fh) do
-    case place_in_bin(bin, item, fw, fh) do
+  defp insert_into_existing_bins([bin | rest], item, spacing) do
+    case place_in_bin(bin, item, spacing) do
       {:ok, updated_bin} ->
         {:ok, [updated_bin | rest]}
 
       :no_fit ->
-        case insert_into_existing_bins(rest, item, fw, fh) do
+        case insert_into_existing_bins(rest, item, spacing) do
           {:ok, updated_rest} -> {:ok, [bin | updated_rest]}
           :no_fit -> :no_fit
         end
     end
   end
 
-  # Place l'item dans le rectangle libre le plus haut puis le plus à gauche (Top-Left)
-  defp place_in_bin(%{free_rects: free_rects, items: items} = bin, item, fw, fh) do
+  # Place l'item dans la meilleure combinaison (rectangle libre, orientation 0° ou 90°)
+  # en privilégiant d'abord le plus haut, puis le plus à gauche, puis l'orientation normale.
+  defp place_in_bin(%{free_rects: free_rects, items: items} = bin, item, spacing) do
+    orientations =
+      if abs(item.width_mm - item.height_mm) > @epsilon do
+        [{item.width_mm, item.height_mm, false}, {item.height_mm, item.width_mm, true}]
+      else
+        [{item.width_mm, item.height_mm, false}]
+      end
+
     candidates =
-      Enum.filter(free_rects, fn r ->
-        r.w + @epsilon >= fw and r.h + @epsilon >= fh
-      end)
+      for r <- free_rects,
+          {cw, ch, rotated?} <- orientations,
+          r.w + @epsilon >= cw + spacing and r.h + @epsilon >= ch + spacing do
+        {r, cw, ch, rotated?}
+      end
 
     case candidates do
       [] ->
         :no_fit
 
       _ ->
-        best =
-          Enum.min_by(candidates, fn r ->
-            {Float.round(r.y, 3), Float.round(r.x, 3)}
+        {best_r, cw, ch, rotated?} =
+          Enum.min_by(candidates, fn {r, _cw, _ch, rotated?} ->
+            {Float.round(r.y, 3), Float.round(r.x, 3), if(rotated?, do: 1, else: 0)}
           end)
 
-        placed_rect = %{x: best.x, y: best.y, w: fw, h: fh}
+        fw = cw + spacing
+        fh = ch + spacing
+        placed_rect = %{x: best_r.x, y: best_r.y, w: fw, h: fh}
 
         positioned_item =
           Map.merge(item, %{
-            x_mm: Float.round(best.x, 2),
-            y_mm: Float.round(best.y, 2)
+            x_mm: Float.round(best_r.x, 2),
+            y_mm: Float.round(best_r.y, 2),
+            width_mm: Float.round(cw, 2),
+            height_mm: Float.round(ch, 2),
+            rotated?: rotated?
           })
 
         updated_free_rects =

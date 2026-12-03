@@ -112,7 +112,7 @@ defmodule StickerShopWeb.ShopLiveTest do
        } do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    # Clic sur la vignette Hex (tri alphabétique: Hex, Phoenix) -> ouvre la modale de commande
+    # Clic sur la vignette Hex (tri plus récents en premier : Hex puis Phoenix) -> ouvre la modale
     view |> element("#sticker-tile-#{hex.id}") |> render_click()
     assert has_element?(view, "#sticker-order-modal")
 
@@ -374,5 +374,49 @@ defmodule StickerShopWeb.ShopLiveTest do
     refute has_element?(view, "#bicus-password-modal")
     assert render(view) =~ "Catégorie VIP déverrouillée"
     assert has_element?(view, "#sticker-tile-#{vip_sticker.id}")
+  end
+
+  test "orders stickers newest-first, adapts format options for custom rectangular shapes and single_size_only",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, banner} =
+      Catalog.create_sticker(%{
+        name: "Bandeau Custom",
+        category: "general",
+        unit_price_cents: 40,
+        image_path: "/images/insantifa.png",
+        width_mm: 120,
+        height_mm: 30,
+        single_size_only: false
+      })
+
+    {:ok, single} =
+      Catalog.create_sticker(%{
+        name: "Badge Unique",
+        category: "general",
+        unit_price_cents: 60,
+        image_path: "/images/insantifa.png",
+        width_mm: 80,
+        height_mm: 20,
+        single_size_only: true
+      })
+
+    {:ok, view, html} = live(conn, ~p"/")
+
+    # Le dernier uploadé ("Badge Unique") apparaît avant "Phoenix"
+    {pos_single, _} = :binary.match(html, "Badge Unique")
+    {pos_phoenix, _} = :binary.match(html, phoenix.name)
+    assert pos_single < pos_phoenix
+
+    # 1. Sticker rectangulaire multi-formats -> affiche dimensions proportionnelles (12×3 cm, 20×5 cm, 27×6,8 cm)
+    view |> element("#sticker-tile-#{banner.id}") |> render_click()
+    assert has_element?(view, "#sticker-#{banner.id}-format-standard_6x6", "12×3 cm")
+    assert has_element?(view, "#sticker-#{banner.id}-format-medium_10x10", "20×5 cm")
+    assert has_element?(view, "#sticker-#{banner.id}-format-large_14x14", "27×6,8 cm")
+    view |> element("#close-sticker-modal-btn") |> render_click()
+
+    # 2. Sticker taille unique -> n'affiche pas la grille 4 formats, mais le badge Taille unique
+    view |> element("#sticker-tile-#{single.id}") |> render_click()
+    assert has_element?(view, "#sticker-single-size-#{single.id}", "Taille unique · 8×2 cm")
+    refute has_element?(view, "#sticker-#{single.id}-format-medium_10x10")
   end
 end

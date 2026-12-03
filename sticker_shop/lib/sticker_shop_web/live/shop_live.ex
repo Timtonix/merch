@@ -468,7 +468,7 @@ defmodule StickerShopWeb.ShopLive do
     |> Enum.filter(fn {_key, qty} -> qty > 0 end)
     |> Enum.map(fn {{id, format_id}, qty} ->
       sticker = Map.fetch!(stickers_by_id, id)
-      format = Formats.get(format_id)
+      format = Formats.get_for_sticker(sticker, format_id)
       unit_price = Formats.price_for(sticker.unit_price_cents, format.id)
 
       %{

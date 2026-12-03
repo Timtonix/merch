@@ -124,6 +124,42 @@ defmodule StickerShop.Printing.PdfGeneratorTest do
     assert decompressed =~ "226.772 0 0"
   end
 
+  test "draws auto-rotated 90 degree rectangular banner stickers using rigid rotation cm matrix" do
+    banner = %Sticker{
+      id: 21,
+      name: "Long Banner 250x60",
+      width_mm: 250,
+      height_mm: 60,
+      image_path: "/images/insantifa.png"
+    }
+
+    order = %Order{
+      id: 105,
+      customer_name: "Soren",
+      order_items: [
+        %OrderItem{
+          quantity: 1,
+          sticker: banner,
+          format: "standard_6x6",
+          width_mm: 250,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed = SheetPacker.pack_orders([order])
+    assert {:ok, pdf_binary} = PdfGenerator.generate(packed, [order])
+
+    assert String.starts_with?(pdf_binary, "%PDF-1.4\n")
+    decompressed = extract_flate_streams(pdf_binary) |> Enum.join("\n")
+
+    # Vérifie que la matrice de rotation affine 90° CCW [0 ph -pw 0 ...] est utilisée
+    assert Regex.match?(
+             ~r/q 0 \d+\.\d+ -\d+\.\d+ 0 \d+\.\d+ \d+\.\d+ cm \/Im1 Do Q/,
+             decompressed
+           )
+  end
+
   defp extract_flate_streams(pdf_binary) do
     Regex.scan(~r/\/Filter \/FlateDecode >>\nstream\n(.*?)\nendstream/s, pdf_binary)
     |> Enum.map(fn [_, compressed] -> :zlib.uncompress(compressed) end)

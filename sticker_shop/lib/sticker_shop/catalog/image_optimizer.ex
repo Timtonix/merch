@@ -102,6 +102,50 @@ defmodule StickerShop.Catalog.ImageOptimizer do
   def resolve_disk_path(_), do: :error
 
   @doc """
+  Détecte les dimensions réelles `{width_px, height_px}` d'une image après rognage
+  des bords transparents vides (via `Image.trim/2` sur le canal alpha).
+  """
+  def detect_trimmed_dimensions(image_path) when is_binary(image_path) do
+    with {:ok, disk_path} <- resolve_disk_path(image_path),
+         {:ok, img} <- open_image_for_inspection(disk_path) do
+      trimmed =
+        if Image.has_alpha?(img) do
+          case Image.trim(img, background: :alpha, threshold: 5) do
+            {:ok, t} ->
+              {tw, th, _} = Image.shape(t)
+              if tw > 0 and th > 0, do: t, else: img
+
+            _ ->
+              img
+          end
+        else
+          img
+        end
+
+      {w, h, _} = Image.shape(trimmed)
+      if w > 0 and h > 0, do: {:ok, {w, h}}, else: :error
+    else
+      _ -> :error
+    end
+  end
+
+  def detect_trimmed_dimensions(_), do: :error
+
+  defp open_image_for_inspection(disk_path) do
+    case Path.extname(disk_path) |> String.downcase() do
+      ".svg" ->
+        case Vix.Vips.Operation.svgload(disk_path, dpi: 150) do
+          {:ok, {img, _flags}} -> {:ok, img}
+          {:ok, img} -> {:ok, img}
+          _ -> Image.open(disk_path)
+        end
+
+      _ ->
+        Image.open(disk_path)
+    end
+  end
+
+  @doc """
   Vérifie si la miniature WebP existe dans le dossier servi par `Plug.Static`
   (ou la synchronise depuis un autre dossier de stockage si disponible).
   """

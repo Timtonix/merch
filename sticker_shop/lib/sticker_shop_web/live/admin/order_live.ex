@@ -25,6 +25,9 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
       |> assign(:stickers, Catalog.list_stickers())
       |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
+      |> assign(:editing_sticker_id, nil)
+      |> assign(:edit_sticker_form, nil)
+      |> assign(:detected_image_ratio, nil)
       |> assign_new_sticker_form(%{})
       |> assign_new_category_form(%{})
       |> assign_new_bonus_form(%{})
@@ -418,12 +421,163 @@ defmodule StickerShopWeb.Admin.OrderLive do
     end
   end
 
-  def handle_event("cancel_upload", %{"ref" => ref}, socket) do
-    {:noreply, cancel_upload(socket, :sticker_image, ref)}
+  def handle_event("start_edit_sticker", %{"id" => raw_id}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %{} = sticker <- Catalog.get_sticker(sticker_id) do
+      edit_params = %{
+        "name" => sticker.name,
+        "price_euros" => format_price_input(sticker.unit_price_cents),
+        "width_mm" => Integer.to_string(sticker.width_mm),
+        "height_mm" => Integer.to_string(sticker.height_mm),
+        "single_size_only" => to_string(sticker.single_size_only)
+      }
+
+      {:noreply,
+       socket
+       |> assign(:editing_sticker_id, sticker.id)
+       |> assign(:edit_sticker_form, to_form(edit_params, as: :edit_sticker))}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Sticker introuvable.")}
+    end
   end
 
+  def handle_event("validate_edit_sticker", %{"edit_sticker" => params}, socket) do
+    {:noreply, assign(socket, :edit_sticker_form, to_form(params, as: :edit_sticker))}
+  end
+
+  def handle_event("cancel_edit_sticker", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:editing_sticker_id, nil)
+     |> assign(:edit_sticker_form, nil)}
+  end
+
+  def handle_event("auto_ratio_edit_sticker", %{"id" => raw_id}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %{} = sticker <- Catalog.get_sticker(sticker_id),
+         {:ok, {img_w, img_h}} <- ImageOptimizer.detect_trimmed_dimensions(sticker.image_path) do
+      cur_params =
+        if socket.assigns.edit_sticker_form do
+          socket.assigns.edit_sticker_form.params
+        else
+          %{}
+        end
+
+      cur_w =
+        case Integer.parse(to_string(Map.get(cur_params, "width_mm", sticker.width_mm))) do
+          {w, ""} when w >= 10 -> w
+          _ -> sticker.width_mm
+        end
+
+      new_h = round(cur_w * img_h / img_w) |> max(10) |> min(286)
+      updated_params = Map.put(cur_params, "height_mm", Integer.to_string(new_h))
+
+      {:noreply,
+       socket
+       |> assign(:edit_sticker_form, to_form(updated_params, as: :edit_sticker))
+       |> put_flash(
+         :info,
+         "Hauteur ajustée automatiquement à #{new_h} mm selon le ratio réel de l'image."
+       )}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de détecter les dimensions de l'image.")}
+    end
+  end
+
+  def handle_event("update_sticker", %{"sticker_id" => raw_id, "edit_sticker" => params}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %{} = sticker <- Catalog.get_sticker(sticker_id),
+         name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
+         {:ok, price_cents} <- parse_price_cents(params["price_euros"]),
+         {width_mm, ""} <- Integer.parse(params["width_mm"] || ""),
+         {height_mm, ""} <- Integer.parse(params["height_mm"] || "") do
+      attrs = %{
+        name: name,
+        unit_price_cents: price_cents,
+        width_mm: width_mm,
+        height_mm: height_mm,
+        single_size_only: params["single_size_only"] == "true"
+      }
+
+      case Catalog.update_sticker(sticker, attrs) do
+        {:ok, updated} ->
+          {:noreply,
+           socket
+           |> put_flash(
+             :info,
+             "Sticker « #{updated.name} » mis à jour (#{Catalog.format_price_cents(updated.unit_price_cents)} · #{updated.width_mm}×#{updated.height_mm} mm)."
+           )
+           |> assign(:stickers, Catalog.list_stickers())
+           |> assign(:editing_sticker_id, nil)
+           |> assign(:edit_sticker_form, nil)}
+
+        {:error, changeset} ->
+          msg =
+            changeset
+            |> Ecto.Changeset.traverse_errors(fn {m, _} -> m end)
+            |> Enum.map(fn {k, v} -> "#{k}: #{Enum.join(v, ", ")}" end)
+            |> Enum.join(" · ")
+
+          {:noreply,
+           socket
+           |> put_flash(:error, "Impossible de modifier ce sticker (#{msg}).")
+           |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
+      end
+    else
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, reason)
+         |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
+
+      _ ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Vérifie le nom, le prix et les dimensions saisis.")
+         |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
+    end
+  end
+
+  def handle_event("cancel_upload", %{"ref" => ref}, socket) do
+    {:noreply,
+     socket
+     |> assign(:detected_image_ratio, nil)
+     |> cancel_upload(:sticker_image, ref)}
+  end
+
+  def handle_event("detect_image_ratio", %{"width" => w, "height" => h}, socket)
+      when is_number(w) and is_number(h) and w > 0 and h > 0 do
+    ratio = w / h
+    {suggested_w, suggested_h} = suggest_dimensions_from_ratio(ratio)
+
+    updated_params =
+      socket.assigns.new_sticker_form.params
+      |> Map.put("width_mm", Integer.to_string(suggested_w))
+      |> Map.put("height_mm", Integer.to_string(suggested_h))
+
+    {:noreply,
+     socket
+     |> assign(:detected_image_ratio, Float.round(ratio, 3))
+     |> assign_new_sticker_form(updated_params)}
+  end
+
+  def handle_event("detect_image_ratio", _params, socket), do: {:noreply, socket}
+
   def handle_event("validate_sticker", %{"new_sticker" => params}, socket) do
-    {:noreply, assign_new_sticker_form(socket, params)}
+    ratio = socket.assigns.detected_image_ratio
+    prev_params = socket.assigns.new_sticker_form.params
+    keep_ratio? = Map.get(params, "keep_ratio") == "true"
+
+    adjusted_params =
+      if keep_ratio? and is_float(ratio) and ratio > 0 do
+        adjust_dimensions_by_ratio(params, prev_params, ratio)
+      else
+        params
+      end
+
+    {:noreply, assign_new_sticker_form(socket, adjusted_params)}
   end
 
   def handle_event("save_sticker", %{"new_sticker" => params}, socket) do
@@ -461,6 +615,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
         image_path: image_path,
         width_mm: width_mm,
         height_mm: height_mm,
+        single_size_only: params["single_size_only"] == "true",
         active: true
       }
 
@@ -470,6 +625,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
            socket
            |> put_flash(:info, "Nouveau sticker « #{new_sticker.name} » ajouté au catalogue !")
            |> assign(:stickers, Catalog.list_stickers())
+           |> assign(:detected_image_ratio, nil)
            |> assign_new_sticker_form(%{})}
 
         {:error, changeset} ->
@@ -506,6 +662,12 @@ defmodule StickerShopWeb.Admin.OrderLive do
          |> put_flash(:error, "Vérifie les informations saisies (nom, prix et dimensions).")
          |> assign_new_sticker_form(params)}
     end
+  end
+
+  def item_format_label(item) do
+    format = Formats.get(item.format)
+    dims = Formats.format_dimensions_label(item.width_mm, item.height_mm)
+    "#{Map.get(format, :short_label, format.label)} (#{dims})"
   end
 
   def format_label(format_id) do
@@ -565,11 +727,68 @@ defmodule StickerShopWeb.Admin.OrderLive do
       "category" => "general",
       "price_euros" => "0.20",
       "width_mm" => Integer.to_string(@default_slot_size),
-      "height_mm" => Integer.to_string(@default_slot_size)
+      "height_mm" => Integer.to_string(@default_slot_size),
+      "single_size_only" => "false",
+      "keep_ratio" => "true"
     }
 
     form_params = Map.merge(default_params, params)
     assign(socket, :new_sticker_form, to_form(form_params, as: :new_sticker))
+  end
+
+  defp suggest_dimensions_from_ratio(ratio) do
+    cond do
+      ratio >= 0.92 and ratio <= 1.08 ->
+        {60, 60}
+
+      ratio >= 2.2 ->
+        {120, max(15, round(120 / ratio))}
+
+      ratio > 1.08 ->
+        {min(200, round(60 * ratio)), 60}
+
+      ratio <= 0.45 ->
+        {max(15, round(120 * ratio)), 120}
+
+      true ->
+        {60, min(270, round(60 / ratio))}
+    end
+  end
+
+  defp adjust_dimensions_by_ratio(params, prev_params, ratio) do
+    new_w_str = Map.get(params, "width_mm", "")
+    new_h_str = Map.get(params, "height_mm", "")
+    old_w_str = Map.get(prev_params, "width_mm", "")
+    old_h_str = Map.get(prev_params, "height_mm", "")
+
+    cond do
+      new_w_str != old_w_str ->
+        case Integer.parse(new_w_str) do
+          {w, ""} when w >= 10 ->
+            new_h = round(w / ratio) |> max(10) |> min(286)
+            Map.put(params, "height_mm", Integer.to_string(new_h))
+
+          _ ->
+            params
+        end
+
+      new_h_str != old_h_str ->
+        case Integer.parse(new_h_str) do
+          {h, ""} when h >= 10 ->
+            new_w = round(h * ratio) |> max(10) |> min(286)
+            Map.put(params, "width_mm", Integer.to_string(new_w))
+
+          _ ->
+            params
+        end
+
+      true ->
+        params
+    end
+  end
+
+  defp format_price_input(cents) when is_integer(cents) do
+    :erlang.float_to_binary(cents / 100.0, decimals: 2)
   end
 
   defp assign_new_category_form(socket, params) do

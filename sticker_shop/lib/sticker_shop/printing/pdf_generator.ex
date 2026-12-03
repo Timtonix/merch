@@ -346,23 +346,39 @@ defmodule StickerShop.Printing.PdfGenerator do
     slot_w = mm_to_pt(item.width_mm)
     slot_h = mm_to_pt(item.height_mm)
 
-    # 1. Image du sticker placée exactement à l'échelle 1:1 (max(w, h) == 60.000 mm)
+    # 1. Image du sticker placée exactement à l'échelle 1:1 (avec rotation 90° si besoin)
     image_draw =
       case Map.get(images_by_path, item.sticker.image_path) do
         %{ref_name: ref_name, width: img_w, height: img_h} ->
-          scale = min(item.width_mm / img_w, item.height_mm / img_h)
-          draw_w_mm = img_w * scale
-          draw_h_mm = img_h * scale
+          if Map.get(item, :rotated?, false) do
+            scale = min(item.height_mm / img_w, item.width_mm / img_h)
+            draw_slot_w_mm = img_h * scale
+            draw_slot_h_mm = img_w * scale
 
-          draw_x_mm = item.x_mm + (item.width_mm - draw_w_mm) / 2.0
-          draw_y_mm = item.y_mm + (item.height_mm - draw_h_mm) / 2.0
+            draw_x_mm = item.x_mm + (item.width_mm - draw_slot_w_mm) / 2.0
+            draw_y_mm = item.y_mm + (item.height_mm - draw_slot_h_mm) / 2.0
 
-          pdf_x = mm_to_pt(draw_x_mm)
-          pdf_y = mm_to_pt(page_h_mm - draw_y_mm - draw_h_mm)
-          pdf_w = mm_to_pt(draw_w_mm)
-          pdf_h = mm_to_pt(draw_h_mm)
+            px = mm_to_pt(draw_x_mm)
+            py = mm_to_pt(page_h_mm - draw_y_mm - draw_slot_h_mm)
+            pw = mm_to_pt(draw_slot_w_mm)
+            ph = mm_to_pt(draw_slot_h_mm)
 
-          "q #{fmt(pdf_w)} 0 0 #{fmt(pdf_h)} #{fmt(pdf_x)} #{fmt(pdf_y)} cm /#{ref_name} Do Q\n"
+            "q 0 #{fmt(ph)} #{fmt(-pw)} 0 #{fmt(px + pw)} #{fmt(py)} cm /#{ref_name} Do Q\n"
+          else
+            scale = min(item.width_mm / img_w, item.height_mm / img_h)
+            draw_w_mm = img_w * scale
+            draw_h_mm = img_h * scale
+
+            draw_x_mm = item.x_mm + (item.width_mm - draw_w_mm) / 2.0
+            draw_y_mm = item.y_mm + (item.height_mm - draw_h_mm) / 2.0
+
+            pdf_x = mm_to_pt(draw_x_mm)
+            pdf_y = mm_to_pt(page_h_mm - draw_y_mm - draw_h_mm)
+            pdf_w = mm_to_pt(draw_w_mm)
+            pdf_h = mm_to_pt(draw_h_mm)
+
+            "q #{fmt(pdf_w)} 0 0 #{fmt(pdf_h)} #{fmt(pdf_x)} #{fmt(pdf_y)} cm /#{ref_name} Do Q\n"
+          end
 
         nil ->
           ""

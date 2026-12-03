@@ -185,11 +185,11 @@ defmodule StickerShop.Orders do
   defp normalize_item(item) when is_map(item) do
     sticker_id = fetch_item_value(item, :sticker_id)
     quantity = fetch_item_value(item, :quantity)
-    raw_format = fetch_item_value(item, :format) || "standard_6x6"
-    format = Formats.get(raw_format)
+    raw_format = fetch_item_value(item, :format) || Formats.default_id()
 
     with {:ok, quantity} <- parse_positive_integer(quantity),
          %Sticker{active: true} = sticker <- Catalog.get_sticker(sticker_id) do
+      format = Formats.get_for_sticker(sticker, raw_format)
       unit_price_cents = Formats.price_for(sticker.unit_price_cents, format.id)
 
       {:ok,

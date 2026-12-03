@@ -417,6 +417,71 @@ defmodule StickerShop.Printing.SheetPackerTest do
     assert packed_poster.bonus_items_count == 0
   end
 
+  test "packs heterogeneous rectangular stickers with automatic 90 degree rotation without overlap" do
+    wide_banner = %Sticker{
+      id: 10,
+      name: "Wide Banner 25cm",
+      width_mm: 250,
+      height_mm: 60,
+      image_path: "/images/insantifa.png"
+    }
+
+    medium_banner = %Sticker{
+      id: 11,
+      name: "Banner 12x3",
+      width_mm: 120,
+      height_mm: 30,
+      image_path: "/images/insantifa.png"
+    }
+
+    square = %Sticker{
+      id: 12,
+      name: "Square 6x6",
+      width_mm: 60,
+      height_mm: 60,
+      image_path: "/images/stickers/phoenix.svg"
+    }
+
+    order = %Order{
+      id: 501,
+      customer_name: "Mila",
+      order_items: [
+        %OrderItem{
+          quantity: 1,
+          sticker: wide_banner,
+          format: "standard_6x6",
+          width_mm: 250,
+          height_mm: 60
+        },
+        %OrderItem{
+          quantity: 4,
+          sticker: medium_banner,
+          format: "standard_6x6",
+          width_mm: 120,
+          height_mm: 30
+        },
+        %OrderItem{
+          quantity: 4,
+          sticker: square,
+          format: "standard_6x6",
+          width_mm: 60,
+          height_mm: 60
+        }
+      ]
+    }
+
+    packed = SheetPacker.pack_orders([order])
+    assert packed.total_pages == 1
+    assert_no_overlaps_and_in_bounds(packed)
+
+    [page] = packed.pages
+    # Le bandeau de 250×60 mm est obligatoirement pivoté à 90° (60×250 mm) pour tenir sur A4
+    rotated_banner = Enum.find(page.items, &(&1.sticker.id == 10))
+    assert rotated_banner.rotated? == true
+    assert rotated_banner.width_mm == 60.0
+    assert rotated_banner.height_mm == 250.0
+  end
+
   defp assert_no_overlaps_and_in_bounds(packed) do
     for page <- packed.pages do
       for item <- page.items do

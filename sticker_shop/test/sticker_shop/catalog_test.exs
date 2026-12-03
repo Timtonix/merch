@@ -174,6 +174,34 @@ defmodule StickerShop.CatalogTest do
       assert {:ok, _} = Catalog.delete_bonus_sticker(disabled)
       assert is_nil(Catalog.get_bonus_sticker(bonus.id))
     end
+
+    test "lists stickers in upload order (newest first) and validates A4 max bounds" do
+      {:ok, first} = Catalog.create_sticker(Map.merge(@valid_attrs, %{name: "First Uploaded"}))
+      {:ok, second} = Catalog.create_sticker(Map.merge(@valid_attrs, %{name: "Second Uploaded"}))
+
+      ids_all = Catalog.list_stickers() |> Enum.map(& &1.id)
+      ids_active = Catalog.list_active_stickers() |> Enum.map(& &1.id)
+
+      assert Enum.find_index(ids_all, &(&1 == second.id)) <
+               Enum.find_index(ids_all, &(&1 == first.id))
+
+      assert Enum.find_index(ids_active, &(&1 == second.id)) <
+               Enum.find_index(ids_active, &(&1 == first.id))
+
+      # 202×286 mm (ou 286×202 via rotation 90°) tient sur A4
+      assert {:ok, rotated_fit} =
+               Catalog.create_sticker(
+                 Map.merge(@valid_attrs, %{name: "Large Banner", width_mm: 286, height_mm: 202})
+               )
+
+      assert rotated_fit.width_mm == 286
+
+      # 250×250 mm dépasse la largeur A4 même pivoté à 90°
+      assert {:error, changeset} =
+               Catalog.create_sticker(Map.merge(@valid_attrs, %{width_mm: 250, height_mm: 250}))
+
+      assert errors_on(changeset).width_mm != []
+    end
   end
 
   describe "formats" do
@@ -191,6 +219,32 @@ defmodule StickerShop.CatalogTest do
       assert Formats.price_for(30, "medium_10x10") == 70
       assert Formats.price_for(30, "large_14x14") == 130
       assert Formats.price_for(30, "poster_a4") == 250
+    end
+
+    test "derives proportional formats for custom non-square stickers and respects single_size_only" do
+      # Carré 60×60 standard : garde les 4 formats historiques exacts
+      assert length(Formats.for_sticker(%{width_mm: 60, height_mm: 60, single_size_only: false})) ==
+               4
+
+      assert Formats.dimensions_for(%{width_mm: 60, height_mm: 60}, "poster_a4") == {190, 270}
+
+      # Bandeau rectangulaire 120×30 mm : déclinaison proportionnelle + déduplication du poster identique
+      banner_formats =
+        Formats.for_sticker(%{width_mm: 120, height_mm: 30, single_size_only: false})
+
+      assert Enum.map(banner_formats, & &1.id) == ["standard_6x6", "medium_10x10", "large_14x14"]
+
+      assert Enum.map(banner_formats, & &1.dimensions_label) == [
+               "12×3 cm",
+               "20×5 cm",
+               "27×6,8 cm"
+             ]
+
+      # Option single_size_only : un seul format taille unique
+      single = Formats.for_sticker(%{width_mm: 120, height_mm: 30, single_size_only: true})
+
+      assert [%{id: "standard_6x6", label: "Taille unique", width_mm: 120, height_mm: 30}] =
+               single
     end
   end
 
@@ -236,6 +290,20 @@ defmodule StickerShop.CatalogTest do
 
       File.rm(tmp_svg_src)
       File.rm(tmp_svg_dst)
+    end
+
+    test "detect_trimmed_dimensions/1 returns real content dimensions excluding transparent padding" do
+      tmp_padded =
+        Path.join(System.tmp_dir!(), "test_trim_detect_#{System.unique_integer([:positive])}.png")
+
+      on_exit(fn -> File.rm(tmp_padded) end)
+
+      {:ok, bg} = Image.new(300, 200, color: [0, 0, 0, 0])
+      {:ok, banner} = Image.new(240, 60, color: [10, 20, 30, 255])
+      {:ok, composed} = Image.compose(bg, banner, x: 30, y: 70)
+      {:ok, _} = Image.write(composed, tmp_padded)
+
+      assert {:ok, {240, 60}} = ImageOptimizer.detect_trimmed_dimensions(tmp_padded)
     end
   end
 end

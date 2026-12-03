@@ -335,4 +335,68 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     view |> element("#delete-bonus-#{created.id}") |> render_click()
     assert is_nil(Catalog.get_bonus_sticker(created.id))
   end
+
+  test "edits price, name, dimensions and single_size_only on existing sticker and detects upload ratio",
+       %{conn: conn, sticker: sticker} do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    view |> element("#tab-stickers-btn") |> render_click()
+
+    # 1. Auto-détection du ratio lors d'un upload (ex: bandeau 4:1 -> 120×30 mm)
+    render_hook(view, "detect_image_ratio", %{"width" => 1200, "height" => 300})
+    assert render(view) =~ "Ratio détecté : 4.0:1"
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[width_mm]"][value="120"])
+           )
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="30"])
+           )
+
+    # Modification manuelle de la largeur avec "Conserver les proportions" actif -> ajuste la hauteur
+    view
+    |> form("#new-sticker-form",
+      new_sticker: %{
+        "width_mm" => "160",
+        "height_mm" => "30",
+        "keep_ratio" => "true"
+      }
+    )
+    |> render_change()
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="40"])
+           )
+
+    # 2. Ouverture de l'éditeur inline sur un sticker existant
+    view |> element("#edit-sticker-#{sticker.id}") |> render_click()
+    assert has_element?(view, "#edit-sticker-form-#{sticker.id}")
+
+    view
+    |> form("#edit-sticker-form-#{sticker.id}",
+      edit_sticker: %{
+        "name" => "Phoenix V2",
+        "price_euros" => "0.45",
+        "width_mm" => "120",
+        "height_mm" => "35",
+        "single_size_only" => "true"
+      }
+    )
+    |> render_submit()
+
+    assert render(view) =~ "Phoenix V2"
+    assert render(view) =~ "0,45 €"
+
+    updated = Catalog.get_sticker!(sticker.id)
+    assert updated.name == "Phoenix V2"
+    assert updated.unit_price_cents == 45
+    assert updated.width_mm == 120
+    assert updated.height_mm == 35
+    assert updated.single_size_only == true
+  end
 end

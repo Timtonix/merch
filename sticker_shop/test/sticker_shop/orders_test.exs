@@ -14,8 +14,8 @@ defmodule StickerShop.OrdersTest do
           name: "Phoenix",
           unit_price_cents: 200,
           image_path: "priv/stickers/phoenix.png",
-          width_mm: 40,
-          height_mm: 40
+          width_mm: 60,
+          height_mm: 60
         })
 
       {:ok, inactive} =
@@ -23,8 +23,8 @@ defmodule StickerShop.OrdersTest do
           name: "Retired",
           unit_price_cents: 100,
           image_path: "priv/stickers/retired.png",
-          width_mm: 40,
-          height_mm: 40,
+          width_mm: 60,
+          height_mm: 60,
           active: false
         })
 
@@ -154,6 +154,65 @@ defmodule StickerShop.OrdersTest do
       assert_email_sent(subject: "Récapitulatif de ta commande ##{order2.id} · Stickers")
       assert_email_sent(subject: "Tes stickers sont imprimés ! (Commande ##{order1.id})")
       assert_email_sent(subject: "Tes stickers sont imprimés ! (Commande ##{order2.id})")
+    end
+
+    test "snapshots proportional dimensions for non-square stickers and enforces single_size_only" do
+      {:ok, banner} =
+        Catalog.create_sticker(%{
+          name: "Bandeau Antifa",
+          unit_price_cents: 20,
+          image_path: "/images/insantifa.png",
+          width_mm: 120,
+          height_mm: 30,
+          single_size_only: false
+        })
+
+      {:ok, fixed} =
+        Catalog.create_sticker(%{
+          name: "Badge Fixe",
+          unit_price_cents: 50,
+          image_path: "/images/insantifa.png",
+          width_mm: 80,
+          height_mm: 20,
+          single_size_only: true
+        })
+
+      attrs = %{customer_name: "Sam", customer_email: "sam@example.com"}
+
+      items = [
+        %{sticker_id: banner.id, quantity: 1, format: "standard_6x6"},
+        %{sticker_id: banner.id, quantity: 1, format: "medium_10x10"},
+        # Même si le client forge "large_14x14", single_size_only force la taille unique
+        %{sticker_id: fixed.id, quantity: 1, format: "large_14x14"}
+      ]
+
+      assert {:ok, order} = Orders.create_order(attrs, items)
+
+      banner_std =
+        Enum.find(
+          order.order_items,
+          &(&1.sticker_id == banner.id and &1.format == "standard_6x6")
+        )
+
+      assert banner_std.width_mm == 120
+      assert banner_std.height_mm == 30
+      assert banner_std.unit_price_cents == 20
+
+      banner_med =
+        Enum.find(
+          order.order_items,
+          &(&1.sticker_id == banner.id and &1.format == "medium_10x10")
+        )
+
+      assert banner_med.width_mm == 200
+      assert banner_med.height_mm == 50
+      assert banner_med.unit_price_cents == 50
+
+      fixed_item = Enum.find(order.order_items, &(&1.sticker_id == fixed.id))
+      assert fixed_item.format == "standard_6x6"
+      assert fixed_item.width_mm == 80
+      assert fixed_item.height_mm == 20
+      assert fixed_item.unit_price_cents == 50
     end
   end
 end

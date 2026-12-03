@@ -248,12 +248,25 @@
                 </svg>
               </div>
 
-              <!-- Visuel du sticker à l'échelle exacte 100% de la case -->
-              <img
-                src={item.sticker.image_path}
-                alt={item.sticker.name}
-                class="size-full object-contain pointer-events-none select-none"
-              />
+              <!-- Visuel du sticker à l'échelle exacte 100% de la case (rotation 90° si besoin) -->
+              <%= if Map.get(item, :rotated?, false) do %>
+                <div
+                  class="flex shrink-0 items-center justify-center pointer-events-none select-none"
+                  style={"width: #{item.height_mm}mm; height: #{item.width_mm}mm; transform: rotate(-90deg);"}
+                >
+                  <img
+                    src={item.sticker.image_path}
+                    alt={item.sticker.name}
+                    class="size-full object-contain pointer-events-none select-none"
+                  />
+                </div>
+              <% else %>
+                <img
+                  src={item.sticker.image_path}
+                  alt={item.sticker.name}
+                  class="size-full object-contain pointer-events-none select-none"
+                />
+              <% end %>
 
               <!-- Discret badge de commande (uniquement pour les stickers commandés, pas les bonus) -->
               <%= if item.order_id do %>
