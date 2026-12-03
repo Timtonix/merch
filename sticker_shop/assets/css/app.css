@@ -103,3 +103,26 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+/* Studio Vinyl dot-grid backdrop for stickers */
+.vinyl-studio-bg {
+  background-color: #f4f4f5;
+  background-image: radial-gradient(rgba(24, 24, 27, 0.09) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+[data-theme="dark"] .vinyl-studio-bg {
+  background-color: #141417;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+/* Hide scrollbars cleanly on horizontal category pill rail */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

@@ -27,6 +27,12 @@ defmodule StickerShopWeb.ShopLive do
 
     all_stickers = Catalog.list_active_stickers()
 
+    initial_filtered =
+      filter_stickers(all_stickers, "all", unlocked_categories, categories_by_slug, "")
+
+    category_counts =
+      compute_category_counts(all_stickers, categories, unlocked_categories, categories_by_slug)
+
     socket =
       socket
       |> assign(:page_title, "Boutique · Stickers")
@@ -40,9 +46,13 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:selected_category, "all")
       |> assign(:search_query, "")
       |> assign(:unlocked_categories, unlocked_categories)
+      |> assign(:category_counts, category_counts)
+      |> assign(:filtered_sticker_ids, Enum.map(initial_filtered, & &1.id))
+      |> assign(:grid_density, "3")
+      |> assign(:mobile_cart_open, false)
       |> assign(:pending_unlock_category, nil)
       |> assign(:show_password_modal, false)
-      |> assign(:preview_sticker, nil)
+      |> assign(:active_sticker, nil)
       |> assign(:quantities, %{})
       |> assign(:cart_lines, [])
       |> assign(:cart_total_cents, 0)
@@ -50,29 +60,14 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:placed_order, nil)
       |> assign(:payment_info, OrderNotifier.config_info())
       |> assign(:form, to_form(checkout_changeset(%{}), as: :checkout))
-      |> stream(
-        :stickers,
-        filter_stickers(all_stickers, "all", unlocked_categories, categories_by_slug, "")
-      )
+      |> stream(:stickers, initial_filtered)
 
     {:ok, socket}
   end
 
   @impl true
   def handle_event("filter_category", %{"category" => "all"}, socket) do
-    filtered =
-      filter_stickers(
-        socket.assigns.all_stickers,
-        "all",
-        socket.assigns.unlocked_categories,
-        socket.assigns.categories_by_slug,
-        socket.assigns.search_query
-      )
-
-    {:noreply,
-     socket
-     |> assign(:selected_category, "all")
-     |> stream(:stickers, filtered, reset: true)}
+    {:noreply, apply_filter(socket, "all", socket.assigns.search_query)}
   end
 
   def handle_event("filter_category", %{"category" => slug}, socket) do
@@ -84,68 +79,72 @@ defmodule StickerShopWeb.ShopLive do
        |> assign(:pending_unlock_category, cat)
        |> assign(:show_password_modal, true)}
     else
-      filtered =
-        filter_stickers(
-          socket.assigns.all_stickers,
-          slug,
-          socket.assigns.unlocked_categories,
-          socket.assigns.categories_by_slug,
-          socket.assigns.search_query
-        )
-
-      {:noreply,
-       socket
-       |> assign(:selected_category, slug)
-       |> stream(:stickers, filtered, reset: true)}
+      {:noreply, apply_filter(socket, slug, socket.assigns.search_query)}
     end
   end
 
   def handle_event("search", %{"query" => query}, socket) do
-    trimmed = String.trim(query)
-
-    filtered =
-      filter_stickers(
-        socket.assigns.all_stickers,
-        socket.assigns.selected_category,
-        socket.assigns.unlocked_categories,
-        socket.assigns.categories_by_slug,
-        trimmed
-      )
-
-    {:noreply,
-     socket
-     |> assign(:search_query, query)
-     |> stream(:stickers, filtered, reset: true)}
+    {:noreply, apply_filter(socket, socket.assigns.selected_category, query)}
   end
 
   def handle_event("clear_search", _params, socket) do
-    filtered =
-      filter_stickers(
-        socket.assigns.all_stickers,
-        socket.assigns.selected_category,
-        socket.assigns.unlocked_categories,
-        socket.assigns.categories_by_slug,
-        ""
-      )
+    {:noreply, apply_filter(socket, socket.assigns.selected_category, "")}
+  end
 
-    {:noreply,
-     socket
-     |> assign(:search_query, "")
-     |> stream(:stickers, filtered, reset: true)}
+  def handle_event("reset_filters", _params, socket) do
+    {:noreply, apply_filter(socket, "all", "")}
+  end
+
+  def handle_event("set_grid_density", %{"density" => density}, socket)
+      when density in ["2", "3", "4"] do
+    {:noreply, assign(socket, :grid_density, density)}
+  end
+
+  def handle_event("open_sticker_modal", %{"id" => raw_id}, socket) do
+    open_sticker_modal(raw_id, socket)
   end
 
   def handle_event("open_preview", %{"id" => raw_id}, socket) do
-    case Integer.parse(raw_id) do
-      {id, ""} ->
-        {:noreply, assign(socket, :preview_sticker, Map.get(socket.assigns.stickers_by_id, id))}
+    open_sticker_modal(raw_id, socket)
+  end
 
-      _ ->
-        {:noreply, socket}
-    end
+  def handle_event("close_sticker_modal", _params, socket) do
+    {:noreply, assign(socket, :active_sticker, nil)}
   end
 
   def handle_event("close_preview", _params, socket) do
-    {:noreply, assign(socket, :preview_sticker, nil)}
+    {:noreply, assign(socket, :active_sticker, nil)}
+  end
+
+  def handle_event("navigate_sticker", %{"dir" => dir}, socket) when dir in ["prev", "next"] do
+    {:noreply, step_active_sticker(socket, dir)}
+  end
+
+  def handle_event("modal_keydown", %{"key" => "Escape"}, socket) do
+    {:noreply, assign(socket, :active_sticker, nil)}
+  end
+
+  def handle_event("modal_keydown", %{"key" => "ArrowLeft"}, socket) do
+    {:noreply, step_active_sticker(socket, "prev")}
+  end
+
+  def handle_event("modal_keydown", %{"key" => "ArrowRight"}, socket) do
+    {:noreply, step_active_sticker(socket, "next")}
+  end
+
+  def handle_event("modal_keydown", _params, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("open_cart_drawer", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:mobile_cart_open, true)
+     |> assign(:active_sticker, nil)}
+  end
+
+  def handle_event("close_cart_drawer", _params, socket) do
+    {:noreply, assign(socket, :mobile_cart_open, false)}
   end
 
   def handle_event("unlock_category", %{"password" => pwd}, socket) do
@@ -156,22 +155,21 @@ defmodule StickerShopWeb.ShopLive do
     if target_cat && Category.valid_password?(target_cat, pwd) do
       unlocked = [target_cat.slug | socket.assigns.unlocked_categories] |> Enum.uniq()
 
-      filtered =
-        filter_stickers(
+      counts =
+        compute_category_counts(
           socket.assigns.all_stickers,
-          target_cat.slug,
+          socket.assigns.categories,
           unlocked,
-          socket.assigns.categories_by_slug,
-          socket.assigns.search_query
+          socket.assigns.categories_by_slug
         )
 
       {:noreply,
        socket
        |> assign(:unlocked_categories, unlocked)
-       |> assign(:selected_category, target_cat.slug)
+       |> assign(:category_counts, counts)
        |> assign(:pending_unlock_category, nil)
        |> assign(:show_password_modal, false)
-       |> stream(:stickers, filtered, reset: true)
+       |> apply_filter(target_cat.slug, socket.assigns.search_query)
        |> put_flash(:info, "Catégorie #{target_cat.name} déverrouillée !")}
     else
       {:noreply, put_flash(socket, :error, "Mot de passe incorrect.")}
@@ -271,24 +269,25 @@ defmodule StickerShopWeb.ShopLive do
           {:ok, order} ->
             all_stickers = Catalog.list_active_stickers()
 
-            filtered =
-              filter_stickers(
+            counts =
+              compute_category_counts(
                 all_stickers,
-                socket.assigns.selected_category,
+                socket.assigns.categories,
                 socket.assigns.unlocked_categories,
-                socket.assigns.categories_by_slug,
-                socket.assigns.search_query
+                socket.assigns.categories_by_slug
               )
 
             {:noreply,
              socket
              |> assign(:all_stickers, all_stickers)
              |> assign(:stickers_by_id, Map.new(all_stickers, &{&1.id, &1}))
+             |> assign(:category_counts, counts)
              |> assign(:quantities, %{})
              |> assign_cart([])
              |> assign(:placed_order, order)
+             |> assign(:active_sticker, nil)
              |> assign(:form, to_form(checkout_changeset(%{}), as: :checkout))
-             |> stream(:stickers, filtered, reset: true)
+             |> apply_filter(socket.assigns.selected_category, socket.assigns.search_query)
              |> put_flash(
                :info,
                "Commande ##{order.id} enregistrée ! Un email récapitulatif t'a été envoyé."
@@ -314,7 +313,53 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("shop_again", _params, socket) do
-    {:noreply, assign(socket, :placed_order, nil)}
+    {:noreply,
+     socket
+     |> assign(:placed_order, nil)
+     |> assign(:mobile_cart_open, false)}
+  end
+
+  defp open_sticker_modal(raw_id, socket) do
+    case Integer.parse(raw_id) do
+      {id, ""} ->
+        {:noreply, assign(socket, :active_sticker, Map.get(socket.assigns.stickers_by_id, id))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  defp step_active_sticker(socket, dir) do
+    ids = socket.assigns.filtered_sticker_ids
+    active = socket.assigns.active_sticker
+
+    if is_nil(active) or length(ids) <= 1 do
+      socket
+    else
+      total = length(ids)
+      idx = Enum.find_index(ids, &(&1 == active.id)) || 0
+      step = if dir == "prev", do: -1, else: 1
+      next_idx = Integer.mod(idx + step, total)
+      next_id = Enum.at(ids, next_idx)
+      assign(socket, :active_sticker, Map.get(socket.assigns.stickers_by_id, next_id))
+    end
+  end
+
+  defp apply_filter(socket, category, search_query) do
+    filtered =
+      filter_stickers(
+        socket.assigns.all_stickers,
+        category,
+        socket.assigns.unlocked_categories,
+        socket.assigns.categories_by_slug,
+        search_query
+      )
+
+    socket
+    |> assign(:selected_category, category)
+    |> assign(:search_query, search_query)
+    |> assign(:filtered_sticker_ids, Enum.map(filtered, & &1.id))
+    |> stream(:stickers, filtered, reset: true)
   end
 
   defp filter_stickers(stickers, category, unlocked_categories, categories_by_slug, search_query) do
@@ -325,9 +370,7 @@ defmodule StickerShopWeb.ShopLive do
       |> String.downcase()
 
     Enum.filter(stickers, fn sticker ->
-      sticker_cat = Map.get(categories_by_slug, sticker.category)
-      is_protected = Category.protected?(sticker_cat)
-      is_unlocked = sticker.category in unlocked_categories or not is_protected
+      is_unlocked = sticker_unlocked?(sticker, unlocked_categories, categories_by_slug)
 
       category_match =
         case category do
@@ -345,6 +388,39 @@ defmodule StickerShopWeb.ShopLive do
       category_match and search_match
     end)
   end
+
+  defp sticker_unlocked?(sticker, unlocked_categories, categories_by_slug) do
+    sticker_cat = Map.get(categories_by_slug, sticker.category)
+    is_protected = Category.protected?(sticker_cat)
+    sticker.category in unlocked_categories or not is_protected
+  end
+
+  defp compute_category_counts(all_stickers, categories, unlocked_categories, categories_by_slug) do
+    by_slug = Enum.frequencies_by(all_stickers, & &1.category)
+
+    all_visible_count =
+      Enum.count(all_stickers, &sticker_unlocked?(&1, unlocked_categories, categories_by_slug))
+
+    categories
+    |> Map.new(fn cat -> {cat.slug, Map.get(by_slug, cat.slug, 0)} end)
+    |> Map.put("all", all_visible_count)
+  end
+
+  def grid_classes("2"),
+    do: "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4"
+
+  def grid_classes("4"),
+    do: "grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3"
+
+  def grid_classes(_),
+    do:
+      "grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5"
+
+  def category_count(category_counts, slug) do
+    Map.get(category_counts, slug, 0)
+  end
+
+  def visible_count(filtered_sticker_ids), do: length(filtered_sticker_ids)
 
   def category_name(categories_by_slug, slug) do
     case Map.get(categories_by_slug, slug) do

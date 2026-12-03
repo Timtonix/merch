@@ -40,19 +40,38 @@ defmodule StickerShopWeb.ShopLiveTest do
     %{phoenix: phoenix, hex: hex, bicus_sam: bicus_sam}
   end
 
-  test "renders gallery with general stickers and hides bicus stickers by default", %{
-    conn: conn,
-    phoenix: phoenix,
-    hex: hex,
-    bicus_sam: bicus_sam
-  } do
+  test "renders compact grid with general stickers, admin button and hides bicus stickers by default",
+       %{
+         conn: conn,
+         phoenix: phoenix,
+         hex: hex,
+         bicus_sam: bicus_sam
+       } do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    assert has_element?(view, "#sticker-gallery")
-    assert has_element?(view, "#sticker-inc-#{phoenix.id}")
-    assert has_element?(view, "#sticker-inc-#{hex.id}")
-    refute has_element?(view, "#sticker-inc-#{bicus_sam.id}")
+    assert has_element?(view, ~s(#nav-admin-link[href="/admin"]))
+    assert has_element?(view, "#sticker-gallery.grid-cols-3")
+    assert has_element?(view, "#sticker-tile-#{phoenix.id}")
+    assert has_element?(view, "#sticker-tile-#{hex.id}")
+    refute has_element?(view, "#sticker-tile-#{bicus_sam.id}")
+    assert has_element?(view, "#filter-category-all", "2")
+    assert has_element?(view, "#filter-category-general", "2")
     assert has_element?(view, "#cart-total", "0,00 €")
+  end
+
+  test "switches grid density between 2, 3 and 4 columns", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#sticker-gallery.grid-cols-3")
+
+    view |> element("#grid-density-2") |> render_click()
+    assert has_element?(view, "#sticker-gallery.grid-cols-2")
+
+    view |> element("#grid-density-4") |> render_click()
+    assert has_element?(view, "#sticker-gallery.grid-cols-4")
+
+    view |> element("#grid-density-3") |> render_click()
+    assert has_element?(view, "#sticker-gallery.grid-cols-3")
   end
 
   test "bicus category requires password and unlocks stickers upon correct password", %{
@@ -80,18 +99,31 @@ defmodule StickerShopWeb.ShopLiveTest do
 
     refute has_element?(view, "#bicus-password-modal")
     assert render(view) =~ "Catégorie Bicus déverrouillée"
-    assert has_element?(view, "#sticker-inc-#{bicus_sam.id}")
+    assert has_element?(view, "#sticker-tile-#{bicus_sam.id}")
+    assert has_element?(view, "#filter-category-all", "3")
+    assert has_element?(view, "#filter-category-bicus", "1")
   end
 
-  test "format selector updates pricing and supports multiple formats of the same sticker in cart",
+  test "clicking sticker tile opens quick-order modal, updates pricing and navigates prev/next",
        %{
          conn: conn,
-         phoenix: phoenix
+         phoenix: phoenix,
+         hex: hex
        } do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    # Prix initial standard 6x6 : 0,20 €
+    # Clic sur la vignette Hex (tri alphabétique: Hex, Phoenix) -> ouvre la modale de commande
+    view |> element("#sticker-tile-#{hex.id}") |> render_click()
+    assert has_element?(view, "#sticker-order-modal")
+
+    # Navigation vers le suivant (Phoenix) et retour au précédent (Hex)
+    view |> element("#modal-next-sticker") |> render_click()
     assert has_element?(view, "#sticker-price-#{phoenix.id}", "0,20 €")
+
+    view |> element("#modal-prev-sticker") |> render_click()
+    assert has_element?(view, "#sticker-price-#{hex.id}", "0,30 €")
+
+    view |> element("#modal-next-sticker") |> render_click()
 
     # Sélection format Pleine Page A4 -> prix passe à 2,50 €
     view |> element("#sticker-#{phoenix.id}-format-poster_a4") |> render_click()
@@ -111,9 +143,17 @@ defmodule StickerShopWeb.ShopLiveTest do
     view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
     assert has_element?(view, "#cart-line-#{phoenix.id}-standard_6x6")
 
+    # Vérifie le badge quantité sur la vignette en arrière-plan
+    assert has_element?(view, "#tile-qty-#{phoenix.id}", "×3")
+
     # Total panier = 2,50 + 2 * 0,20 = 2,90 €
     assert has_element?(view, "#cart-count", "3")
     assert has_element?(view, "#cart-total", "2,90 €")
+
+    # Fermeture modale puis vérification barre flottante mobile
+    view |> element("#close-sticker-modal-btn") |> render_click()
+    refute has_element?(view, "#sticker-order-modal")
+    assert has_element?(view, "#mobile-floating-cart")
   end
 
   test "places an order with customer details and format snapshot", %{
@@ -124,12 +164,16 @@ defmodule StickerShopWeb.ShopLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     # 1 Phoenix format Moyen 10x10 (0,50 €)
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
     view |> element("#sticker-#{phoenix.id}-format-medium_10x10") |> render_click()
     view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
 
     # 2 Hex format Standard 6x6 (2 * 0,30 € = 0,60 €)
+    view |> element("#sticker-tile-#{hex.id}") |> render_click()
     view |> element("#sticker-inc-#{hex.id}") |> render_click()
     view |> element("#sticker-inc-#{hex.id}") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
 
     # Total = 0,50 + 0,60 = 1,10 € (110 cents)
     assert has_element?(view, "#cart-total", "1,10 €")
@@ -193,7 +237,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert Orders.list_orders() == []
   end
 
-  test "filters stickers via search input and clears search", %{
+  test "filters stickers via search input, clears search and resets filters", %{
     conn: conn,
     phoenix: phoenix,
     hex: hex
@@ -204,36 +248,54 @@ defmodule StickerShopWeb.ShopLiveTest do
     |> form("#sticker-search-form", %{"query" => "Phoe"})
     |> render_change()
 
-    assert has_element?(view, "#sticker-inc-#{phoenix.id}")
-    refute has_element?(view, "#sticker-inc-#{hex.id}")
+    assert has_element?(view, "#sticker-tile-#{phoenix.id}")
+    refute has_element?(view, "#sticker-tile-#{hex.id}")
+    assert has_element?(view, "#reset-filters-btn")
 
     view |> element("#clear-search-btn") |> render_click()
 
-    assert has_element?(view, "#sticker-inc-#{phoenix.id}")
-    assert has_element?(view, "#sticker-inc-#{hex.id}")
+    assert has_element?(view, "#sticker-tile-#{phoenix.id}")
+    assert has_element?(view, "#sticker-tile-#{hex.id}")
+
+    # Recherche sans résultat puis réinitialisation depuis l'état vide
+    view
+    |> form("#sticker-search-form", %{"query" => "zzzzzz"})
+    |> render_change()
+
+    refute has_element?(view, "#sticker-tile-#{phoenix.id}")
+    view |> element("#reset-filters-btn") |> render_click()
+    assert has_element?(view, "#sticker-tile-#{phoenix.id}")
+    assert has_element?(view, "#sticker-tile-#{hex.id}")
   end
 
-  test "removes a cart line directly from the cart sidebar and opens preview modal", %{
+  test "opens mobile floating cart drawer and removes a cart line", %{
     conn: conn,
     phoenix: phoenix
   } do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    # Add 2 Phoenix stickers
-    view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
+    # Add 2 Phoenix stickers via quick-order modal
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    view |> element("#modal-quick-add-btn") |> render_click()
     view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
     assert has_element?(view, "#cart-count", "2")
 
-    # Remove line from cart
+    # Ouvre le tiroir panier depuis la modale
+    view |> element("#modal-open-cart-btn") |> render_click()
+    refute has_element?(view, "#sticker-order-modal")
+    assert has_element?(view, "#mobile-cart-backdrop")
+
+    # Ferme le tiroir et le rouvre via la barre flottante mobile
+    view |> element("#close-cart-drawer-btn") |> render_click()
+    refute has_element?(view, "#mobile-cart-backdrop")
+    view |> element("#mobile-floating-cart") |> render_click()
+    assert has_element?(view, "#mobile-cart-backdrop")
+
+    # Supprime la ligne du panier
     view |> element("#cart-remove-#{phoenix.id}-standard_6x6") |> render_click()
     assert has_element?(view, "#cart-empty")
     assert has_element?(view, "#cart-count", "0")
-
-    # Open preview modal and close it
-    view |> element("#sticker-zoom-#{phoenix.id}") |> render_click()
-    assert has_element?(view, "#sticker-preview-modal")
-    view |> element("#close-preview-modal-btn") |> render_click()
-    refute has_element?(view, "#sticker-preview-modal")
+    refute has_element?(view, "#tile-qty-#{phoenix.id}")
   end
 
   test "saves payment method preference and custom notes on order", %{
@@ -242,7 +304,9 @@ defmodule StickerShopWeb.ShopLiveTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    view |> element("#modal-quick-add-btn") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
 
     view
     |> form("#checkout-form",
@@ -290,12 +354,12 @@ defmodule StickerShopWeb.ShopLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
 
     # Le sticker de la catégorie publique "asso" est visible dès le départ, celui de "vip" est masqué
-    assert has_element?(view, "#sticker-inc-#{asso_sticker.id}")
-    refute has_element?(view, "#sticker-inc-#{vip_sticker.id}")
+    assert has_element?(view, "#sticker-tile-#{asso_sticker.id}")
+    refute has_element?(view, "#sticker-tile-#{vip_sticker.id}")
 
     # Filtre sur la catégorie publique "asso" sans mot de passe
     view |> element("#filter-category-asso") |> render_click()
-    assert has_element?(view, "#sticker-inc-#{asso_sticker.id}")
+    assert has_element?(view, "#sticker-tile-#{asso_sticker.id}")
 
     # Clic sur la catégorie protégée "vip" -> ouvre la modale de mot de passe
     view |> element("#filter-category-vip") |> render_click()
@@ -309,6 +373,6 @@ defmodule StickerShopWeb.ShopLiveTest do
 
     refute has_element?(view, "#bicus-password-modal")
     assert render(view) =~ "Catégorie VIP déverrouillée"
-    assert has_element?(view, "#sticker-inc-#{vip_sticker.id}")
+    assert has_element?(view, "#sticker-tile-#{vip_sticker.id}")
   end
 end

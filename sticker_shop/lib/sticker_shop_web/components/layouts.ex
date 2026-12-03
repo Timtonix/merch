@@ -47,18 +47,29 @@ defmodule StickerShopWeb.Layouts do
           />
           <span class="leading-tight">
             <span class="block text-sm font-semibold tracking-tight">Merch interne</span>
-            <span class="block text-xs text-zinc-500">Stickers · impression à la demande</span>
+            <span class="hidden sm:block text-xs text-zinc-500">
+              Stickers · impression à la demande
+            </span>
           </span>
         </.link>
 
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 sm:gap-3">
+          <a
+            id="nav-admin-link"
+            href={~p"/admin"}
+            title="Accéder à l'atelier d'administration"
+            class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+          >
+            <.icon name="hero-cog-6-tooth" class="size-3.5" />
+            <span>Admin</span>
+          </a>
           <.theme_toggle />
         </div>
       </div>
     </header>
 
-    <main class="px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-      <div class={["mx-auto space-y-8", @max_width_class]}>
+    <main class="px-3.5 py-4 sm:px-6 sm:py-8 lg:px-8">
+      <div class={["mx-auto space-y-5 sm:space-y-7", @max_width_class]}>
         {render_slot(@inner_block)}
       </div>
     </main>
