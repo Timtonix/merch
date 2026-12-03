@@ -678,6 +678,31 @@
                 />
               </div>
 
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="text-[11px] font-medium text-zinc-500">Grand côté :</span>
+                <% active_new_max = form_max_side_mm(@new_sticker_form) %>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    :for={mm <- [60, 80, 100, 120]}
+                    id={"new-size-preset-#{mm}"}
+                    type="button"
+                    phx-click="apply_new_sticker_size_preset"
+                    phx-value-max_mm={mm}
+                    class={[
+                      "rounded-lg border px-2 py-0.5 text-[11px] font-semibold tabular-nums transition",
+                      if(active_new_max == mm,
+                        do:
+                          "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900",
+                        else:
+                          "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                      )
+                    ]}
+                  >
+                    {div(mm, 10)} cm
+                  </button>
+                </div>
+              </div>
+
               <%= if @detected_image_ratio do %>
                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
                   <span class="font-medium">Ratio détecté : {@detected_image_ratio}:1</span>
@@ -1516,6 +1541,31 @@
                   max="286"
                   required
                 />
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span class="text-[11px] font-medium text-zinc-500">Grand côté :</span>
+                <% active_edit_max = form_max_side_mm(@edit_sticker_form) %>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    :for={mm <- [60, 80, 100, 120]}
+                    id={"edit-size-preset-#{mm}"}
+                    type="button"
+                    phx-click="apply_edit_sticker_size_preset"
+                    phx-value-max_mm={mm}
+                    class={[
+                      "rounded-lg border px-2 py-0.5 text-[11px] font-semibold tabular-nums transition",
+                      if(active_edit_max == mm,
+                        do:
+                          "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900",
+                        else:
+                          "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                      )
+                    ]}
+                  >
+                    {div(mm, 10)} cm
+                  </button>
+                </div>
               </div>
 
               <div class="space-y-1.5">

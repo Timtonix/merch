@@ -353,7 +353,34 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
 
     view |> element("#tab-stickers-btn") |> render_click()
 
-    # 1. Auto-détection du ratio lors d'un upload (ex: bandeau 4:1 -> 120×30 mm)
+    # 1. Auto-détection du ratio (Option B ~36 cm²) + raccourcis grand côté lors d'un upload
+    render_hook(view, "detect_image_ratio", %{"width" => 800, "height" => 400})
+    assert render(view) =~ "Ratio détecté : 2.0:1"
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[width_mm]"][value="85"])
+           )
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="42"])
+           )
+
+    # Raccourci "6 cm" -> 60×30 mm
+    view |> element("#new-size-preset-60") |> render_click()
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[width_mm]"][value="60"])
+           )
+
+    assert has_element?(
+             view,
+             ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="30"])
+           )
+
+    # Bandeau 4:1 (1200×300 -> 120×30 mm)
     render_hook(view, "detect_image_ratio", %{"width" => 1200, "height" => 300})
     assert render(view) =~ "Ratio détecté : 4.0:1"
 
@@ -383,7 +410,45 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
              ~s(#new-sticker-form input[name="new_sticker[height_mm]"][value="40"])
            )
 
-    # 2. Ouverture de la popup de gestion sur un sticker existant
+    # 2. Test des raccourcis de taille dans le popup d'édition sur un sticker rectangulaire 120×60 mm
+    {:ok, rect_sticker} =
+      Catalog.create_sticker(%{
+        name: "Bandeau Rect",
+        unit_price_cents: 20,
+        image_path: "/images/nonexistent_rect_2x1.png",
+        width_mm: 120,
+        height_mm: 60
+      })
+
+    {:ok, view_rect, _html} = live(conn, ~p"/admin")
+    view_rect |> element("#tab-stickers-btn") |> render_click()
+    view_rect |> element("#admin-sticker-tile-#{rect_sticker.id}") |> render_click()
+
+    view_rect |> element("#edit-size-preset-80") |> render_click()
+
+    assert has_element?(
+             view_rect,
+             ~s(#edit-sticker-form-#{rect_sticker.id} input[name="edit_sticker[width_mm]"][value="80"])
+           )
+
+    assert has_element?(
+             view_rect,
+             ~s(#edit-sticker-form-#{rect_sticker.id} input[name="edit_sticker[height_mm]"][value="40"])
+           )
+
+    view_rect |> element("#edit-size-preset-60") |> render_click()
+
+    assert has_element?(
+             view_rect,
+             ~s(#edit-sticker-form-#{rect_sticker.id} input[name="edit_sticker[width_mm]"][value="60"])
+           )
+
+    assert has_element?(
+             view_rect,
+             ~s(#edit-sticker-form-#{rect_sticker.id} input[name="edit_sticker[height_mm]"][value="30"])
+           )
+
+    # 3. Ouverture de la popup de gestion sur le sticker principal et soumission complète
     view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
     assert has_element?(view, "#admin-sticker-modal")
     assert has_element?(view, "#edit-sticker-form-#{sticker.id}")

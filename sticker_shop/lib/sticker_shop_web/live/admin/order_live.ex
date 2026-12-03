@@ -599,6 +599,35 @@ defmodule StickerShopWeb.Admin.OrderLive do
     end
   end
 
+  def handle_event("apply_edit_sticker_size_preset", %{"max_mm" => raw_mm}, socket) do
+    with {max_mm, ""} <- Integer.parse(raw_mm),
+         true <- max_mm in [60, 80, 100, 120],
+         %{} = sticker <- socket.assigns.active_admin_sticker,
+         %{} = form <- socket.assigns.edit_sticker_form do
+      cur_params = form.params
+
+      ratio =
+        case ImageOptimizer.detect_trimmed_dimensions(sticker.image_path) do
+          {:ok, {img_w, img_h}} when img_w > 0 and img_h > 0 ->
+            img_w / img_h
+
+          _ ->
+            current_form_ratio(cur_params, sticker.width_mm / max(sticker.height_mm, 1))
+        end
+
+      {w, h} = scale_to_max_side(ratio, max_mm)
+
+      updated_params =
+        cur_params
+        |> Map.put("width_mm", Integer.to_string(w))
+        |> Map.put("height_mm", Integer.to_string(h))
+
+      {:noreply, assign(socket, :edit_sticker_form, to_form(updated_params, as: :edit_sticker))}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_event("update_sticker", %{"sticker_id" => raw_id, "edit_sticker" => params}, socket) do
     with {sticker_id, ""} <- Integer.parse(raw_id),
          %{} = sticker <- Catalog.get_sticker(sticker_id),
@@ -692,6 +721,28 @@ defmodule StickerShopWeb.Admin.OrderLive do
       end
 
     {:noreply, assign_new_sticker_form(socket, adjusted_params)}
+  end
+
+  def handle_event("apply_new_sticker_size_preset", %{"max_mm" => raw_mm}, socket) do
+    with {max_mm, ""} <- Integer.parse(raw_mm),
+         true <- max_mm in [60, 80, 100, 120] do
+      cur_params = socket.assigns.new_sticker_form.params
+
+      ratio =
+        socket.assigns.detected_image_ratio ||
+          current_form_ratio(cur_params, 1.0)
+
+      {w, h} = scale_to_max_side(ratio, max_mm)
+
+      updated_params =
+        cur_params
+        |> Map.put("width_mm", Integer.to_string(w))
+        |> Map.put("height_mm", Integer.to_string(h))
+
+      {:noreply, assign_new_sticker_form(socket, updated_params)}
+    else
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("save_sticker", %{"new_sticker" => params}, socket) do
@@ -986,6 +1037,15 @@ defmodule StickerShopWeb.Admin.OrderLive do
     Enum.count(promotions, & &1.active)
   end
 
+  def form_max_side_mm(form) do
+    with {w, ""} when w > 0 <- Integer.parse(to_string(form[:width_mm].value || "")),
+         {h, ""} when h > 0 <- Integer.parse(to_string(form[:height_mm].value || "")) do
+      max(w, h)
+    else
+      _ -> nil
+    end
+  end
+
   def item_format_label(item) do
     format = Formats.get(item.format)
     dims = Formats.format_dimensions_label(item.width_mm, item.height_mm)
@@ -1183,21 +1243,30 @@ defmodule StickerShopWeb.Admin.OrderLive do
   defp extract_tiers_from_params(_, fallback), do: fallback
 
   defp suggest_dimensions_from_ratio(ratio) do
-    cond do
-      ratio >= 0.92 and ratio <= 1.08 ->
-        {60, 60}
+    if ratio >= 0.92 and ratio <= 1.08 do
+      {60, 60}
+    else
+      w = round(:math.sqrt(3600.0 * ratio)) |> max(15) |> min(200)
+      h = round(:math.sqrt(3600.0 / ratio)) |> max(15) |> min(200)
+      {w, h}
+    end
+  end
 
-      ratio >= 2.2 ->
-        {120, max(15, round(120 / ratio))}
+  defp scale_to_max_side(ratio, max_side_mm)
+       when is_number(ratio) and ratio > 0 and is_integer(max_side_mm) do
+    if ratio >= 1.0 do
+      {max_side_mm, round(max_side_mm / ratio) |> max(10) |> min(202)}
+    else
+      {round(max_side_mm * ratio) |> max(10) |> min(202), max_side_mm}
+    end
+  end
 
-      ratio > 1.08 ->
-        {min(200, round(60 * ratio)), 60}
-
-      ratio <= 0.45 ->
-        {max(15, round(120 * ratio)), 120}
-
-      true ->
-        {60, min(270, round(60 / ratio))}
+  defp current_form_ratio(params, fallback_ratio) do
+    with {w, ""} when w > 0 <- Integer.parse(to_string(Map.get(params, "width_mm", ""))),
+         {h, ""} when h > 0 <- Integer.parse(to_string(Map.get(params, "height_mm", ""))) do
+      w / h
+    else
+      _ -> fallback_ratio
     end
   end
 
