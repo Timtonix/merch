@@ -6,6 +6,15 @@ defmodule StickerShop.Catalog.Formats do
 
   @formats [
     %{
+      id: "small_4x4",
+      label: "Petit",
+      short_label: "Petit",
+      dimensions_label: "4×4 cm",
+      width_mm: 40,
+      height_mm: 40,
+      fixed_price_cents: nil
+    },
+    %{
       id: "standard_6x6",
       label: "Standard",
       short_label: "Standard",
@@ -93,6 +102,8 @@ defmodule StickerShop.Catalog.Formats do
         @formats
 
       true ->
+        sw = round(bw * 40.0 / 60.0)
+        sh = round(bh * 40.0 / 60.0)
         {mw, mh} = scale_to_fit_a4(bw, bh, 100.0 / 60.0, 200.0, 270.0)
         {lw, lh} = scale_to_fit_a4(bw, bh, 140.0 / 60.0, 200.0, 270.0)
         {pw, ph} = poster_dimensions_for(bw, bh)
@@ -136,11 +147,40 @@ defmodule StickerShop.Catalog.Formats do
           }
         ]
 
-        deduplicate_formats(candidates)
+        deduped = deduplicate_formats(candidates)
+
+        if sw >= 15 and sh >= 15 and max(bw, bh) - max(sw, sh) >= 8 do
+          small_entry = %{
+            id: "small_4x4",
+            label: "Petit",
+            short_label: "Petit",
+            dimensions_label: format_dimensions_label(sw, sh),
+            width_mm: sw,
+            height_mm: sh,
+            fixed_price_cents: nil
+          }
+
+          [small_entry | deduped]
+        else
+          deduped
+        end
     end
   end
 
   def for_sticker(_), do: @formats
+
+  @doc """
+  Retourne le plus petit prix unitaire en centimes parmi les formats disponibles
+  pour un sticker (utilisé sur les vignettes « dès ... € »).
+  """
+  def min_price_for_sticker(sticker) when is_map(sticker) do
+    base = Map.get(sticker, :unit_price_cents) || 0
+
+    sticker
+    |> for_sticker()
+    |> Enum.map(&price_for(base, &1.id))
+    |> Enum.min(fn -> base end)
+  end
 
   @doc """
   Retourne la définition du format `format_id` adaptée au sticker (ou repli vers son
@@ -165,13 +205,17 @@ defmodule StickerShop.Catalog.Formats do
 
   @doc """
   Calcule le prix unitaire en centimes selon le prix de base du sticker et le format choisi.
-  - Standard : prix de base (ex: 20c ou 30c)
-  - Moyen : 50c (classique) / 70c (shiny) ou 2.5×
-  - Grand : 100c / 1€ (classique) / 130c (shiny) ou 5.0×
+  - Petit (4×4 cm) : -25% du prix de base (ex: 15c pour 20c, 23c pour 30c)
+  - Standard (6×6 cm) : prix de base (ex: 20c ou 30c)
+  - Moyen (10×10 cm) : 50c (classique) / 70c (shiny) ou 2.5×
+  - Grand (14×14 cm) : 100c / 1€ (classique) / 130c (shiny) ou 5.0×
   - Pleine page A4 : 2,50 € (250 centimes)
   """
   def price_for(base_price_cents, format_id) when is_integer(base_price_cents) do
     case format_id do
+      "small_4x4" ->
+        max(1, round(base_price_cents * 0.75))
+
       "poster_a4" ->
         250
 

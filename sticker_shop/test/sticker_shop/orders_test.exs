@@ -52,14 +52,22 @@ defmodule StickerShop.OrdersTest do
       attrs = %{customer_name: "Tim", customer_email: "tim@example.com"}
 
       items = [
+        %{sticker_id: sticker.id, quantity: 3, format: "small_4x4"},
         %{sticker_id: sticker.id, quantity: 1, format: "poster_a4"},
         %{sticker_id: sticker.id, quantity: 2, format: "medium_10x10"}
       ]
 
       assert {:ok, %Order{} = order} = Orders.create_order(attrs, items)
-      # poster_a4 = 250c, medium_10x10 for 200c base = 500c * 2 = 1000c. Total = 1250c
-      assert order.total_cents == 1250
-      assert length(order.order_items) == 2
+
+      # small_4x4 = 150c * 3 = 450c, poster_a4 = 250c, medium_10x10 for 200c base = 500c * 2 = 1000c. Total = 1700c
+      assert order.total_cents == 1700
+      assert length(order.order_items) == 3
+
+      small = Enum.find(order.order_items, &(&1.format == "small_4x4"))
+      assert small.quantity == 3
+      assert small.unit_price_cents == 150
+      assert small.width_mm == 40
+      assert small.height_mm == 40
 
       poster = Enum.find(order.order_items, &(&1.format == "poster_a4"))
       assert poster.quantity == 1

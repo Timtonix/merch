@@ -601,7 +601,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
   def handle_event("apply_edit_sticker_size_preset", %{"max_mm" => raw_mm}, socket) do
     with {max_mm, ""} <- Integer.parse(raw_mm),
-         true <- max_mm in [60, 80, 100, 120],
+         true <- max_mm in [40, 60, 80, 100, 120],
          %{} = sticker <- socket.assigns.active_admin_sticker,
          %{} = form <- socket.assigns.edit_sticker_form do
       cur_params = form.params
@@ -725,7 +725,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
   def handle_event("apply_new_sticker_size_preset", %{"max_mm" => raw_mm}, socket) do
     with {max_mm, ""} <- Integer.parse(raw_mm),
-         true <- max_mm in [60, 80, 100, 120] do
+         true <- max_mm in [40, 60, 80, 100, 120] do
       cur_params = socket.assigns.new_sticker_form.params
 
       ratio =

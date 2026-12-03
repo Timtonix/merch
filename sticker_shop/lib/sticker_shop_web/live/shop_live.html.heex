@@ -7,7 +7,7 @@
           Stickers Antifascistes
         </h1>
         <span class="hidden sm:inline-flex items-center rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300">
-          4 formats · dès 0,20 € · 300 DPI
+          5 formats · dès 0,15 € · 300 DPI
         </span>
       </div>
       <p class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6">
@@ -17,7 +17,7 @@
 
     <div class="flex items-center justify-between gap-2 sm:justify-end">
       <span class="inline-flex sm:hidden items-center rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300">
-        4 formats · dès 0,20 €
+        5 formats · dès 0,15 €
       </span>
 
       <button
@@ -313,7 +313,7 @@
                   sticker.height_mm
                 )}
               <% else %>
-                dès {Catalog.format_price_cents(sticker.unit_price_cents)}
+                dès {Catalog.format_price_cents(Formats.min_price_for_sticker(sticker))}
               <% end %>
             </p>
           </div>
@@ -930,6 +930,8 @@
                   phx-value-format={format.id}
                   class={[
                     "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                    (rem(length(sticker_formats), 2) == 1 and format.id == "poster_a4") &&
+                      "col-span-2",
                     if(is_selected,
                       do:
                         "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",

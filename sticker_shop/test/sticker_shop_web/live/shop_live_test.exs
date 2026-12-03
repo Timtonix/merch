@@ -141,17 +141,25 @@ defmodule StickerShopWeb.ShopLiveTest do
     view |> element("#sticker-#{phoenix.id}-format-standard_6x6") |> render_click()
     assert has_element?(view, "#sticker-price-#{phoenix.id}", "0,20 €")
 
-    # Ajout de 2 standards 6x6
+    # Sélection format Petit 4x4 -> prix baisse à 0,15 €
+    view |> element("#sticker-#{phoenix.id}-format-small_4x4") |> render_click()
+    assert has_element?(view, "#sticker-price-#{phoenix.id}", "0,15 €")
+    view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
+    assert has_element?(view, "#cart-line-#{phoenix.id}-small_4x4", "0,15 €")
+    assert has_element?(view, "#sticker-tile-#{phoenix.id}", "dès 0,15 €")
+
+    # Re-sélection format Standard 6x6 puis ajout de 2 standards 6x6
+    view |> element("#sticker-#{phoenix.id}-format-standard_6x6") |> render_click()
     view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
     view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
     assert has_element?(view, "#cart-line-#{phoenix.id}-standard_6x6")
 
-    # Vérifie le badge quantité sur la vignette en arrière-plan
-    assert has_element?(view, "#tile-qty-#{phoenix.id}", "×3")
+    # Vérifie le badge quantité sur la vignette en arrière-plan (1 A4 + 1 Petit + 2 Standard = ×4)
+    assert has_element?(view, "#tile-qty-#{phoenix.id}", "×4")
 
-    # Total panier = 2,50 + 2 * 0,20 = 2,90 €
-    assert has_element?(view, "#cart-count", "3")
-    assert has_element?(view, "#cart-total", "2,90 €")
+    # Total panier = 2,50 + 0,15 + 2 * 0,20 = 3,05 €
+    assert has_element?(view, "#cart-count", "4")
+    assert has_element?(view, "#cart-total", "3,05 €")
 
     # Fermeture modale puis vérification barre flottante mobile
     view |> element("#close-sticker-modal-btn") |> render_click()

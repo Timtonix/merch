@@ -209,36 +209,69 @@ defmodule StickerShop.CatalogTest do
 
     test "calculates correct price according to base price and format" do
       # Base 20c (classique)
+      assert Formats.price_for(20, "small_4x4") == 15
       assert Formats.price_for(20, "standard_6x6") == 20
       assert Formats.price_for(20, "medium_10x10") == 50
       assert Formats.price_for(20, "large_14x14") == 100
       assert Formats.price_for(20, "poster_a4") == 250
 
       # Base 30c (shiny)
+      assert Formats.price_for(30, "small_4x4") == 23
       assert Formats.price_for(30, "standard_6x6") == 30
       assert Formats.price_for(30, "medium_10x10") == 70
       assert Formats.price_for(30, "large_14x14") == 130
       assert Formats.price_for(30, "poster_a4") == 250
+
+      # Autre tarif (ex: 200c -> 150c en Petit)
+      assert Formats.price_for(200, "small_4x4") == 150
+
+      assert Formats.min_price_for_sticker(%{
+               unit_price_cents: 20,
+               width_mm: 60,
+               height_mm: 60,
+               single_size_only: false
+             }) == 15
+
+      assert Formats.min_price_for_sticker(%{
+               unit_price_cents: 20,
+               width_mm: 60,
+               height_mm: 60,
+               single_size_only: true
+             }) == 20
     end
 
     test "derives proportional formats for custom non-square stickers and respects single_size_only" do
-      # Carré 60×60 standard : garde les 4 formats historiques exacts
-      assert length(Formats.for_sticker(%{width_mm: 60, height_mm: 60, single_size_only: false})) ==
-               4
+      # Carré 60×60 standard : garde les 5 formats (Petit 4×4 en premier)
+      square_formats =
+        Formats.for_sticker(%{width_mm: 60, height_mm: 60, single_size_only: false})
 
+      assert length(square_formats) == 5
+      assert hd(square_formats).id == "small_4x4"
+      assert hd(square_formats).dimensions_label == "4×4 cm"
       assert Formats.dimensions_for(%{width_mm: 60, height_mm: 60}, "poster_a4") == {190, 270}
 
-      # Bandeau rectangulaire 120×30 mm : déclinaison proportionnelle + déduplication du poster identique
+      # Bandeau rectangulaire 120×30 mm : déclinaison proportionnelle avec Petit (8×2 cm) + déduplication du poster identique
       banner_formats =
         Formats.for_sticker(%{width_mm: 120, height_mm: 30, single_size_only: false})
 
-      assert Enum.map(banner_formats, & &1.id) == ["standard_6x6", "medium_10x10", "large_14x14"]
+      assert Enum.map(banner_formats, & &1.id) == [
+               "small_4x4",
+               "standard_6x6",
+               "medium_10x10",
+               "large_14x14"
+             ]
 
       assert Enum.map(banner_formats, & &1.dimensions_label) == [
+               "8×2 cm",
                "12×3 cm",
                "20×5 cm",
                "27×6,8 cm"
              ]
+
+      # Très petit sticker 18×18 mm : omet le format Petit (< 15 mm) mais garde Standard
+      tiny_formats = Formats.for_sticker(%{width_mm: 18, height_mm: 18, single_size_only: false})
+      refute Enum.any?(tiny_formats, &(&1.id == "small_4x4"))
+      assert hd(tiny_formats).id == "standard_6x6"
 
       # Option single_size_only : un seul format taille unique
       single = Formats.for_sticker(%{width_mm: 120, height_mm: 30, single_size_only: true})
