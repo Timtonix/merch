@@ -1,0 +1,7 @@
+{
+  "name": "sticker_shop_assets",
+  "private": true,
+  "dependencies": {
+    "@imgly/background-removal": "^1.7.0"
+  }
+}

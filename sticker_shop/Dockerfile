@@ -28,7 +28,7 @@ FROM ${BUILDER_IMAGE} AS builder
 
 # install build dependencies
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends build-essential git curl ca-certificates libvips-dev \
+  && apt-get install -y --no-install-recommends build-essential git curl ca-certificates libvips-dev nodejs npm \
   && rm -rf /var/lib/apt/lists/*
 
 # prepare build dir
@@ -62,6 +62,7 @@ COPY lib lib
 RUN mix compile
 
 COPY assets assets
+RUN npm ci --prefix assets
 
 # compile assets
 RUN mix assets.deploy
@@ -77,7 +78,7 @@ RUN mix release
 FROM ${RUNNER_IMAGE} AS final
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates libvips-tools \
+  && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates libvips-tools librsvg2-bin fonts-dejavu-core fontconfig \
   && rm -rf /var/lib/apt/lists/*
 
 # Set the locale

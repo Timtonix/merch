@@ -21,7 +21,8 @@ defmodule StickerShopWeb.Router do
   scope "/", StickerShopWeb do
     pipe_through :browser
 
-    live "/", ShopLive
+    live "/", ShopLive, :index
+    live "/creer", ShopLive, :customizer
   end
 
   scope "/admin", StickerShopWeb.Admin do

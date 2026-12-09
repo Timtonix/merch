@@ -580,4 +580,74 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(view, "#preview-hd-image")
     refute has_element?(view, "#scale-preview-a4")
   end
+
+  test "creates a custom round sticker via /creer, adds to cart, restores session creations and completes checkout",
+       %{conn: conn} do
+    png_bytes =
+      <<137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+        6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 84, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0,
+        1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130>>
+
+    data_url = "data:image/png;base64," <> Base.encode64(png_bytes)
+
+    {:ok, view, _html} = live(conn, ~p"/creer")
+
+    assert has_element?(view, "#nav-create-link")
+    assert has_element?(view, "#custom-sticker-editor")
+    assert has_element?(view, "#custom-svg-stage")
+    assert has_element?(view, "#custom-remove-bg-btn")
+
+    render_hook(view, "create_custom_sticker", %{
+      "top_text" => "PERSO HAUT",
+      "bottom_text" => "PERSO BAS",
+      "text_style" => "rainbow",
+      "inner_bg_color" => "#2563eb",
+      "bg_removed" => true,
+      "font_size" => 72,
+      "zoom" => 1.3,
+      "offset_x" => 0,
+      "offset_y" => 0,
+      "image_data_url" => data_url,
+      "format" => "standard_6x6",
+      "quantity" => 2
+    })
+
+    # Panier mis à jour (2 × 0,20 € = 0,40 €) + section Mes créations + événement token
+    assert_push_event(view, "custom_sticker_saved", %{token: token})
+    assert has_element?(view, "#cart-count", "2")
+    assert has_element?(view, "#cart-total", "0,40 €")
+    assert has_element?(view, "#my-custom-stickers", "Perso · PERSO HAUT · PERSO BAS")
+
+    [custom] = StickerShop.CustomStickers.list_by_tokens([token])
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
+    end)
+
+    # Retour sur la boutique -> le panier et Mes créations restent accessibles
+    view |> element("#back-to-shop-btn") |> render_click()
+    assert has_element?(view, "#hero-create-custom-btn")
+    assert has_element?(view, "#cart-total", "0,40 €")
+    assert has_element?(view, "#custom-creation-tile-#{custom.sticker_id}")
+
+    # Validation de commande avec le sticker personnalisé
+    view
+    |> form("#checkout-form",
+      checkout: %{first_name: "Alex", last_name: "Custom", email: "alex@example.com"}
+    )
+    |> render_submit()
+
+    assert has_element?(view, "#order-confirmation")
+    assert [order] = Orders.list_orders()
+    assert order.total_cents == 40
+    assert [item] = order.order_items
+    assert item.sticker_id == custom.sticker_id
+    assert item.sticker.custom == true
+
+    # Restauration dans une nouvelle visite via restore_custom_stickers
+    {:ok, fresh_view, _html} = live(conn, ~p"/")
+    render_hook(fresh_view, "restore_custom_stickers", %{"tokens" => [token]})
+    assert has_element?(fresh_view, "#custom-creation-tile-#{custom.sticker_id}")
+  end
 end

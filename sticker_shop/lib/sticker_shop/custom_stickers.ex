@@ -1,0 +1,237 @@
+defmodule StickerShop.CustomStickers do
+  @moduledoc """
+  Manages customer-designed round stickers: decoding client uploads (or cutouts),
+  rendering high-resolution 300 DPI transparent PNGs, persisting private `CustomSticker`
+  + `Sticker` records, and restoring a visitor's creations via session tokens.
+  """
+
+  import Ecto.Query, warn: false
+  require Logger
+
+  alias StickerShop.Catalog.{ImageOptimizer, Sticker}
+  alias StickerShop.CustomStickers.{CustomSticker, Renderer, SvgBuilder}
+  alias StickerShop.Repo
+
+  @custom_unit_price_cents 20
+  @max_upload_bytes 8_000_000
+  @rendered_size_px 1800
+
+  def custom_unit_price_cents, do: @custom_unit_price_cents
+
+  @doc """
+  Decodes and validates a `data:image/(png|jpeg|jpg|webp);base64,...` data URI.
+  Returns `{:ok, mime, ext, binary}` or `{:error, reason}`.
+  """
+  def decode_image_data_url(data_url) when is_binary(data_url) do
+    case Regex.run(
+           ~r/\Adata:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+\/\r\n=]+)\z/i,
+           data_url
+         ) do
+      [_full, raw_mime, b64] ->
+        clean_b64 = String.replace(b64, ~r/\s+/, "")
+
+        case Base.decode64(clean_b64) do
+          {:ok, binary} when byte_size(binary) > 0 and byte_size(binary) <= @max_upload_bytes ->
+            normalize_decoded_image(String.downcase(raw_mime), binary)
+
+          {:ok, binary} when byte_size(binary) > @max_upload_bytes ->
+            {:error, "L'image dépasse la taille maximale autorisée (8 Mo)."}
+
+          _ ->
+            {:error, "Impossible de décoder l'image téléversée."}
+        end
+
+      _ ->
+        {:error, "Format d'image invalide (PNG, JPG ou WebP requis)."}
+    end
+  end
+
+  def decode_image_data_url(_), do: {:error, "Ajoute d'abord une image à ton sticker."}
+
+  defp normalize_decoded_image("image/png", <<137, 80, 78, 71, 13, 10, 26, 10, _::binary>> = bin),
+    do: {:ok, "image/png", ".png", bin}
+
+  defp normalize_decoded_image(mime, <<255, 216, 255, _::binary>> = bin)
+       when mime in ["image/jpeg", "image/jpg"],
+       do: {:ok, "image/jpeg", ".jpg", bin}
+
+  defp normalize_decoded_image(
+         "image/webp",
+         <<"RIFF", _size::binary-size(4), "WEBP", _::binary>> = bin
+       ),
+       do: {:ok, "image/webp", ".webp", bin}
+
+  defp normalize_decoded_image(_, _),
+    do: {:error, "Le contenu du fichier ne correspond pas à une image valide."}
+
+  @doc """
+  Creates a custom sticker from client editor params (`image_data_url`, `top_text`,
+  `bottom_text`, `text_style`, `inner_bg_color`, `font_size`, `zoom`, `offset_x`,
+  `offset_y`, `bg_removed`).
+  """
+  def create_custom_sticker(params) when is_map(params) do
+    image_data_url = Map.get(params, :image_data_url) || Map.get(params, "image_data_url")
+
+    with {:ok, mime, ext, source_binary} <- decode_image_data_url(image_data_url) do
+      dirs = ImageOptimizer.storage_dirs()
+      primary_dir = hd(dirs)
+      timestamp = System.system_time(:millisecond)
+      rand = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+
+      src_filename = "custom_src_#{timestamp}_#{rand}#{ext}"
+      png_filename = "custom_#{timestamp}_#{rand}.png"
+      thumb_filename = ImageOptimizer.thumbnail_filename(png_filename)
+
+      primary_src_path = Path.join(primary_dir, src_filename)
+      primary_png_path = Path.join(primary_dir, png_filename)
+      primary_thumb_path = Path.join(primary_dir, thumb_filename)
+
+      source_web_path = "/uploads/stickers/#{src_filename}"
+      rendered_web_path = "/uploads/stickers/#{png_filename}"
+
+      canonical_uri = "data:#{mime};base64,#{Base.encode64(source_binary)}"
+      svg_binary = SvgBuilder.build(params, canonical_uri, size_px: @rendered_size_px)
+
+      try do
+        File.mkdir_p!(primary_dir)
+        File.write!(primary_src_path, source_binary)
+
+        with {:ok, ^primary_png_path} <-
+               Renderer.render_png(svg_binary, primary_png_path, @rendered_size_px) do
+          _ = ImageOptimizer.generate_thumbnail(primary_png_path, primary_thumb_path)
+
+          for extra_dir <- tl(dirs) do
+            File.mkdir_p!(extra_dir)
+            _ = File.cp(primary_src_path, Path.join(extra_dir, src_filename))
+            _ = File.cp(primary_png_path, Path.join(extra_dir, png_filename))
+
+            if ImageOptimizer.valid_file?(primary_thumb_path) do
+              _ = File.cp(primary_thumb_path, Path.join(extra_dir, thumb_filename))
+            end
+          end
+
+          persist_custom_sticker(params, source_web_path, rendered_web_path)
+        else
+          {:error, _reason} ->
+            cleanup_files(source_web_path, rendered_web_path)
+            {:error, "Erreur lors du rendu haute définition du sticker."}
+        end
+      rescue
+        exception ->
+          Logger.error("[CustomStickers] Render exception: #{inspect(exception)}")
+          cleanup_files(source_web_path, rendered_web_path)
+          {:error, "Impossible de générer le sticker personnalisé."}
+      end
+    end
+  end
+
+  def create_custom_sticker(_), do: {:error, "Paramètres invalides."}
+
+  @doc """
+  Lists custom stickers belonging to the given visitor `public_token` list,
+  ordered newest-first with their associated `Sticker` preloaded.
+  """
+  def list_by_tokens(tokens) when is_list(tokens) do
+    valid_tokens =
+      tokens
+      |> Enum.filter(&(is_binary(&1) and byte_size(&1) >= 8 and byte_size(&1) <= 128))
+      |> Enum.uniq()
+      |> Enum.take(20)
+
+    if valid_tokens == [] do
+      []
+    else
+      Repo.all(
+        from c in CustomSticker,
+          where: c.public_token in ^valid_tokens,
+          preload: [:sticker],
+          order_by: [desc: c.inserted_at, desc: c.id]
+      )
+    end
+  end
+
+  def list_by_tokens(_), do: []
+
+  defp persist_custom_sticker(params, source_web_path, rendered_web_path) do
+    top_text = fetch_str(params, :top_text)
+    bottom_text = fetch_str(params, :bottom_text)
+    token = Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
+
+    sticker_attrs = %{
+      name: build_display_name(top_text, bottom_text),
+      unit_price_cents: @custom_unit_price_cents,
+      image_path: rendered_web_path,
+      width_mm: 60,
+      height_mm: 60,
+      single_size_only: false,
+      category: "general",
+      active: false,
+      custom: true
+    }
+
+    custom_attrs = %{
+      public_token: token,
+      top_text: top_text,
+      bottom_text: bottom_text,
+      text_style: fetch_param(params, :text_style) || "white_red_outline",
+      inner_bg_color: fetch_param(params, :inner_bg_color) || "#ffffff",
+      font_size: fetch_param(params, :font_size) || 74,
+      zoom: fetch_param(params, :zoom) || 1.0,
+      offset_x: fetch_param(params, :offset_x) || 0.0,
+      offset_y: fetch_param(params, :offset_y) || 0.0,
+      bg_removed: fetch_param(params, :bg_removed) || false,
+      source_image_path: source_web_path,
+      rendered_image_path: rendered_web_path
+    }
+
+    Repo.transaction(fn ->
+      with {:ok, sticker} <- %Sticker{} |> Sticker.changeset(sticker_attrs) |> Repo.insert(),
+           {:ok, custom} <-
+             %CustomSticker{}
+             |> CustomSticker.changeset(Map.put(custom_attrs, :sticker_id, sticker.id))
+             |> Repo.insert() do
+        %{custom_sticker: %{custom | sticker: sticker}, sticker: sticker}
+      else
+        {:error, changeset} ->
+          Repo.rollback(changeset)
+      end
+    end)
+    |> case do
+      {:ok, res} ->
+        {:ok, res}
+
+      {:error, _changeset} ->
+        cleanup_files(source_web_path, rendered_web_path)
+        {:error, "Les paramètres du sticker personnalisé ne sont pas valides."}
+    end
+  end
+
+  defp cleanup_files(source_web_path, rendered_web_path) do
+    ImageOptimizer.remove_uploaded_sticker(source_web_path)
+    ImageOptimizer.remove_uploaded_sticker(rendered_web_path)
+  end
+
+  defp build_display_name(top_text, bottom_text) do
+    snippet =
+      [String.trim(top_text), String.trim(bottom_text)]
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" · ")
+      |> String.slice(0, 60)
+
+    if snippet == "", do: "Sticker rond perso", else: "Perso · #{snippet}"
+  end
+
+  defp fetch_str(params, key) do
+    case fetch_param(params, key) do
+      val when is_binary(val) -> val
+      _ -> ""
+    end
+  end
+
+  defp fetch_param(params, key) do
+    case Map.get(params, key) do
+      nil -> Map.get(params, Atom.to_string(key))
+      val -> val
+    end
+  end
+end

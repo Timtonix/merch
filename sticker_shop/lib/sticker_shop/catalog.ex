@@ -10,11 +10,18 @@ defmodule StickerShop.Catalog do
   # --- Stickers ---
 
   def list_stickers do
-    Repo.all(from s in Sticker, order_by: [desc: s.inserted_at, desc: s.id])
+    Repo.all(
+      from s in Sticker,
+        where: s.custom == false,
+        order_by: [desc: s.inserted_at, desc: s.id]
+    )
   end
 
   def list_active_stickers(opts \\ []) do
-    base = from s in Sticker, where: s.active == true, order_by: [desc: s.inserted_at, desc: s.id]
+    base =
+      from s in Sticker,
+        where: s.active == true and s.custom == false,
+        order_by: [desc: s.inserted_at, desc: s.id]
 
     Enum.reduce(opts, base, fn
       {:category, category}, query when is_binary(category) and category != "all" ->

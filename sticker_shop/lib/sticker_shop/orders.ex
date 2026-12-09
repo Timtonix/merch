@@ -252,7 +252,8 @@ defmodule StickerShop.Orders do
     raw_format = fetch_item_value(item, :format) || Formats.default_id()
 
     with {:ok, quantity} <- parse_positive_integer(quantity),
-         %Sticker{active: true} = sticker <- Catalog.get_sticker(sticker_id) do
+         %Sticker{} = sticker when sticker.active or sticker.custom <-
+           Catalog.get_sticker(sticker_id) do
       format = Formats.get_for_sticker(sticker, raw_format)
       unit_price_cents = Formats.price_for(sticker.unit_price_cents, format.id)
 
@@ -269,7 +270,7 @@ defmodule StickerShop.Orders do
        }}
     else
       nil -> {:error, :sticker_not_found}
-      %Sticker{active: false} -> {:error, :sticker_unavailable}
+      %Sticker{} -> {:error, :sticker_unavailable}
       {:error, reason} -> {:error, reason}
     end
   end

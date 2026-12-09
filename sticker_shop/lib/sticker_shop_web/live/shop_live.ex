@@ -3,10 +3,12 @@ defmodule StickerShopWeb.ShopLive do
 
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{Category, Formats}
+  alias StickerShop.CustomStickers
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
   alias StickerShop.Promotions
   alias StickerShop.Promotions.Promotion
+  alias StickerShopWeb.CustomStickerEditor
 
   @max_quantity 99
   @checkout_types %{
@@ -58,6 +60,8 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
       |> assign(:preview_scale_mode, "hd")
+      |> assign(:my_custom_stickers, [])
+      |> assign(:initialized_params?, false)
       |> assign(:quantities, %{})
       |> assign(:promo_code_input, "")
       |> assign(:applied_promo_code, nil)
@@ -69,6 +73,27 @@ defmodule StickerShopWeb.ShopLive do
       |> stream(:stickers, initial_filtered)
 
     {:ok, socket}
+  end
+
+  @impl true
+  def handle_params(_params, _uri, socket) do
+    page_title =
+      if socket.assigns.live_action == :customizer do
+        "Créer mon sticker rond"
+      else
+        "Boutique · Stickers"
+      end
+
+    socket = assign(socket, :page_title, page_title)
+
+    socket =
+      if socket.assigns.initialized_params? and socket.assigns.live_action == :index do
+        apply_filter(socket, socket.assigns.selected_category, socket.assigns.search_query)
+      else
+        assign(socket, :initialized_params?, true)
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -202,7 +227,7 @@ defmodule StickerShopWeb.ShopLive do
       {:noreply,
        socket
        |> assign(:selected_formats, selected_formats)
-       |> stream_insert(:stickers, sticker)}
+       |> maybe_stream_insert_catalog_sticker(sticker)}
     else
       _ -> {:noreply, socket}
     end
@@ -231,9 +256,57 @@ defmodule StickerShopWeb.ShopLive do
        socket
        |> assign(:quantities, quantities)
        |> assign_cart(cart_lines(socket.assigns.stickers_by_id, quantities))
-       |> stream_insert(:stickers, sticker)}
+       |> maybe_stream_insert_catalog_sticker(sticker)}
     else
       _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("restore_custom_stickers", %{"tokens" => tokens}, socket)
+      when is_list(tokens) do
+    custom_stickers = CustomStickers.list_by_tokens(tokens)
+
+    custom_map =
+      custom_stickers
+      |> Enum.filter(& &1.sticker)
+      |> Map.new(&{&1.sticker.id, &1.sticker})
+
+    stickers_by_id = Map.merge(socket.assigns.stickers_by_id, custom_map)
+
+    {:noreply,
+     socket
+     |> assign(:my_custom_stickers, custom_stickers)
+     |> assign(:stickers_by_id, stickers_by_id)}
+  end
+
+  def handle_event("restore_custom_stickers", _params, socket), do: {:noreply, socket}
+
+  def handle_event("create_custom_sticker", params, socket) do
+    format_id = Map.get(params, "format") || Formats.default_id()
+    qty = parse_custom_quantity(Map.get(params, "quantity"))
+
+    case CustomStickers.create_custom_sticker(params) do
+      {:ok, %{custom_sticker: custom, sticker: sticker}} ->
+        stickers_by_id = Map.put(socket.assigns.stickers_by_id, sticker.id, sticker)
+        selected_formats = Map.put(socket.assigns.selected_formats, sticker.id, format_id)
+
+        my_custom_stickers =
+          [custom | Enum.reject(socket.assigns.my_custom_stickers, &(&1.id == custom.id))]
+          |> Enum.take(20)
+
+        socket =
+          socket
+          |> assign(:stickers_by_id, stickers_by_id)
+          |> assign(:selected_formats, selected_formats)
+          |> assign(:my_custom_stickers, my_custom_stickers)
+          |> bump_quantity(Integer.to_string(sticker.id), format_id, qty)
+          |> push_event("custom_sticker_saved", %{token: custom.public_token})
+          |> put_flash(:info, "Sticker personnalisé généré en HD et ajouté au panier !")
+
+        {:reply, %{ok: true, sticker_id: sticker.id}, socket}
+
+      {:error, reason} when is_binary(reason) ->
+        {:reply, %{ok: false, error: reason}, put_flash(socket, :error, reason)}
     end
   end
 
@@ -341,10 +414,17 @@ defmodule StickerShopWeb.ShopLive do
                 socket.assigns.categories_by_slug
               )
 
+            custom_map =
+              socket.assigns.my_custom_stickers
+              |> Enum.filter(& &1.sticker)
+              |> Map.new(&{&1.sticker.id, &1.sticker})
+
+            stickers_by_id = Map.merge(custom_map, Map.new(all_stickers, &{&1.id, &1}))
+
             {:noreply,
              socket
              |> assign(:all_stickers, all_stickers)
-             |> assign(:stickers_by_id, Map.new(all_stickers, &{&1.id, &1}))
+             |> assign(:stickers_by_id, stickers_by_id)
              |> assign(:active_promotions, active_promotions)
              |> assign(:category_counts, counts)
              |> assign(:quantities, %{})
@@ -524,11 +604,32 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:quantities, quantities)
       |> assign_cart(cart_lines(socket.assigns.stickers_by_id, quantities))
       |> assign(:placed_order, nil)
-      |> stream_insert(:stickers, sticker)
+      |> maybe_stream_insert_catalog_sticker(sticker)
     else
       _ -> socket
     end
   end
+
+  defp maybe_stream_insert_catalog_sticker(socket, %{custom: true}), do: socket
+
+  defp maybe_stream_insert_catalog_sticker(socket, sticker) do
+    if socket.assigns.live_action == :index do
+      stream_insert(socket, :stickers, sticker)
+    else
+      socket
+    end
+  end
+
+  defp parse_custom_quantity(qty) when is_integer(qty) and qty >= 1, do: min(qty, @max_quantity)
+
+  defp parse_custom_quantity(qty) when is_binary(qty) do
+    case Integer.parse(String.trim(qty)) do
+      {n, ""} when n >= 1 -> min(n, @max_quantity)
+      _ -> 1
+    end
+  end
+
+  defp parse_custom_quantity(_), do: 1
 
   defp assign_cart(socket, raw_lines) do
     active_promotions = Map.get(socket.assigns, :active_promotions, [])

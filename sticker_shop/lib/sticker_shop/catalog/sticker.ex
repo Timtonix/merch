@@ -19,6 +19,7 @@ defmodule StickerShop.Catalog.Sticker do
     field :category, :string, default: "general"
     field :tags, {:array, :string}, default: []
     field :active, :boolean, default: true
+    field :custom, :boolean, default: false
 
     has_many :order_items, StickerShop.Orders.OrderItem
 
@@ -37,7 +38,8 @@ defmodule StickerShop.Catalog.Sticker do
       :single_size_only,
       :category,
       :tags,
-      :active
+      :active,
+      :custom
     ])
     |> normalize_tags_change()
     |> validate_required([:name, :unit_price_cents, :image_path, :width_mm, :height_mm])

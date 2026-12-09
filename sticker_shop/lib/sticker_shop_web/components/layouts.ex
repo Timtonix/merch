@@ -54,6 +54,17 @@ defmodule StickerShopWeb.Layouts do
         </.link>
 
         <div class="flex items-center gap-2 sm:gap-3">
+          <.link
+            id="nav-create-link"
+            navigate={~p"/creer"}
+            title="Créer un sticker rond personnalisé"
+            class="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/90 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/70"
+          >
+            <.icon name="hero-sparkles" class="size-3.5" />
+            <span class="hidden sm:inline">Créer un sticker</span>
+            <span class="sm:hidden">Créer</span>
+          </.link>
+
           <a
             id="nav-admin-link"
             href={~p"/admin"}

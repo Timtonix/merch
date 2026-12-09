@@ -591,9 +591,17 @@
                 class="size-12 shrink-0 rounded-xl bg-white p-1.5 object-contain drop-shadow-2xs dark:bg-zinc-900"
               />
               <div class="min-w-0 flex-1">
-                <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                  {item.sticker.name}
-                </p>
+                <div class="flex items-center gap-1.5">
+                  <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                    {item.sticker.name}
+                  </p>
+                  <span
+                    :if={item.sticker.custom}
+                    class="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"
+                  >
+                    Perso ✨
+                  </span>
+                </div>
                 <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                   <span class="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[11px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
                     ×{item.quantity}
