@@ -246,6 +246,7 @@
           <CustomStickerEditor.editor
             formats={@formats}
             my_custom_stickers={@my_custom_stickers}
+            last_created_custom={@last_created_custom}
             quantities={@quantities}
           />
         <% else %>
@@ -841,16 +842,74 @@
               </span>
             </div>
 
-            <button
-              id="close-sticker-modal-btn"
-              type="button"
-              phx-click="close_sticker_modal"
-              aria-label="Fermer"
-              class="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <.icon name="hero-x-mark" class="size-5" />
-            </button>
+            <div class="flex items-center gap-1">
+              <button
+                :if={share_path_for_sticker(sticker, @active_custom_sticker)}
+                id="share-sticker-btn"
+                type="button"
+                phx-hook=".ShareStickerLink"
+                data-share-path={share_path_for_sticker(sticker, @active_custom_sticker)}
+                data-share-title={sticker.name}
+                aria-label="Partager ce sticker"
+                class="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 active:scale-95 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <.icon name="hero-share" class="size-4" />
+                <span data-share-label>Partager</span>
+              </button>
+
+              <button
+                id="close-sticker-modal-btn"
+                type="button"
+                phx-click="close_sticker_modal"
+                aria-label="Fermer"
+                class="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
           </div>
+
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".ShareStickerLink">
+            export default {
+              mounted() {
+                this.onClick = async () => {
+                  const rel = this.el.dataset.sharePath;
+                  if (!rel) return;
+                  const url = `${window.location.origin}${rel}`;
+                  const title = this.el.dataset.shareTitle || "Sticker";
+                  const labelEl = this.el.querySelector("[data-share-label]");
+                  const flash = (txt) => {
+                    if (!labelEl) return;
+                    const prev = labelEl.dataset.original || labelEl.textContent;
+                    labelEl.dataset.original = prev;
+                    labelEl.textContent = txt;
+                    setTimeout(() => { labelEl.textContent = prev; }, 1800);
+                  };
+
+                  const isTouch = matchMedia("(pointer: coarse)").matches;
+                  if (isTouch && navigator.share) {
+                    try {
+                      await navigator.share({ title, url });
+                      return;
+                    } catch (e) {
+                      if (e && e.name === "AbortError") return;
+                    }
+                  }
+
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    flash("Lien copié ✓");
+                  } catch (_e) {
+                    flash(rel);
+                  }
+                };
+                this.el.addEventListener("click", this.onClick);
+              },
+              destroyed() {
+                if (this.onClick) this.el.removeEventListener("click", this.onClick);
+              }
+            };
+          </script>
 
           <!-- Visuel HD avec flèches précédent/suivant -->
           <div class="relative flex items-center justify-center">
@@ -1248,6 +1307,12 @@
                   <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
                 </button>
               <% else %>
+                <p
+                  id="modal-line-subtotal"
+                  class="text-center text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
+                >
+                  ×{cur_qty} · {Catalog.format_price_cents(cur_qty * cur_price)} pour cette taille
+                </p>
                 <button
                   id="modal-continue-btn"
                   type="button"
@@ -1255,6 +1320,15 @@
                   class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   Continuer mes achats
+                </button>
+                <button
+                  id="modal-view-cart-btn"
+                  type="button"
+                  phx-click="open_cart_drawer"
+                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 lg:hidden"
+                >
+                  <.icon name="hero-shopping-bag" class="size-4" />
+                  <span>Voir le panier</span>
                 </button>
               <% end %>
             </div>

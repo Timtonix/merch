@@ -61,6 +61,8 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
       |> assign(:active_custom_sticker, nil)
+      |> assign(:pending_shared_sticker, nil)
+      |> assign(:last_created_custom, nil)
       |> assign(:preview_scale_mode, "hd")
       |> assign(:my_custom_stickers, [])
       |> assign(:initialized_params?, false)
@@ -90,22 +92,29 @@ defmodule StickerShopWeb.ShopLive do
       :customizer ->
         {:noreply, assign(socket, :page_title, "Créer mon sticker rond")}
 
-      :shared_custom ->
+      :shared_sticker ->
         token = Map.get(params, "token")
+        custom = CustomStickers.get_by_token(token)
 
-        case CustomStickers.get_by_token(token) do
-          %{sticker: %{id: sid} = sticker} = custom ->
-            stickers_by_id = Map.put(socket.assigns.stickers_by_id, sid, sticker)
+        cond do
+          match?(%{sticker: %{id: _}}, custom) ->
+            %{sticker: sticker} = custom
 
             {:noreply,
              socket
-             |> assign(:stickers_by_id, stickers_by_id)
+             |> assign(
+               :stickers_by_id,
+               Map.put(socket.assigns.stickers_by_id, sticker.id, sticker)
+             )
              |> assign(:active_sticker, sticker)
              |> assign(:active_custom_sticker, custom)
              |> assign(:preview_scale_mode, "hd")
              |> assign(:page_title, "#{sticker.name} · Sticker partagé")}
 
-          _ ->
+          sticker = Catalog.get_active_sticker_by_share_token(token) ->
+            open_shared_catalog_sticker(socket, sticker)
+
+          true ->
             {:noreply,
              socket
              |> assign(:page_title, "Boutique · Stickers")
@@ -162,11 +171,11 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("close_sticker_modal", _params, socket) do
-    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
+    {:noreply, close_active_sticker(socket)}
   end
 
   def handle_event("close_preview", _params, socket) do
-    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
+    {:noreply, close_active_sticker(socket)}
   end
 
   def handle_event("navigate_sticker", %{"dir" => dir}, socket) when dir in ["prev", "next"] do
@@ -179,7 +188,7 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("modal_keydown", %{"key" => "Escape"}, socket) do
-    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
+    {:noreply, close_active_sticker(socket)}
   end
 
   def handle_event("modal_keydown", %{"key" => "ArrowLeft"}, socket) do
@@ -198,8 +207,7 @@ defmodule StickerShopWeb.ShopLive do
     {:noreply,
      socket
      |> assign(:mobile_cart_open, true)
-     |> assign(:active_sticker, nil)
-     |> assign(:active_custom_sticker, nil)}
+     |> close_active_sticker()}
   end
 
   def handle_event("close_cart_drawer", _params, socket) do
@@ -222,24 +230,50 @@ defmodule StickerShopWeb.ShopLive do
           socket.assigns.categories_by_slug
         )
 
-      {:noreply,
-       socket
-       |> assign(:unlocked_categories, unlocked)
-       |> assign(:category_counts, counts)
-       |> assign(:pending_unlock_category, nil)
-       |> assign(:show_password_modal, false)
-       |> apply_filter(target_cat.slug, socket.assigns.search_query)
-       |> put_flash(:info, "Catégorie #{target_cat.name} déverrouillée !")}
+      pending = socket.assigns.pending_shared_sticker
+
+      socket =
+        socket
+        |> assign(:unlocked_categories, unlocked)
+        |> assign(:category_counts, counts)
+        |> assign(:pending_unlock_category, nil)
+        |> assign(:show_password_modal, false)
+        |> apply_filter(target_cat.slug, socket.assigns.search_query)
+        |> put_flash(:info, "Catégorie #{target_cat.name} déverrouillée !")
+
+      socket =
+        if pending && pending.category == target_cat.slug do
+          socket
+          |> assign(:stickers_by_id, Map.put(socket.assigns.stickers_by_id, pending.id, pending))
+          |> assign(:active_sticker, pending)
+          |> assign(:active_custom_sticker, nil)
+          |> assign(:pending_shared_sticker, nil)
+          |> assign(:preview_scale_mode, "hd")
+          |> assign(:page_title, "#{pending.name} · Sticker")
+        else
+          socket
+        end
+
+      {:noreply, socket}
     else
       {:noreply, put_flash(socket, :error, "Mot de passe incorrect.")}
     end
   end
 
   def handle_event("close_password_modal", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:show_password_modal, false)
-     |> assign(:pending_unlock_category, nil)}
+    socket =
+      socket
+      |> assign(:show_password_modal, false)
+      |> assign(:pending_unlock_category, nil)
+
+    if socket.assigns.pending_shared_sticker do
+      {:noreply,
+       socket
+       |> assign(:pending_shared_sticker, nil)
+       |> push_patch(to: ~p"/")}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("select_format", %{"id" => raw_id, "format" => format_id}, socket) do
@@ -360,6 +394,7 @@ defmodule StickerShopWeb.ShopLive do
           |> assign(:stickers_by_id, stickers_by_id)
           |> assign(:selected_formats, selected_formats)
           |> assign(:my_custom_stickers, my_custom_stickers)
+          |> assign(:last_created_custom, custom)
           |> bump_quantity(Integer.to_string(sticker.id), format_id, qty)
           |> push_event("custom_sticker_saved", %{token: custom.public_token})
           |> put_flash(:info, "Sticker personnalisé généré en HD et ajouté au panier !")
@@ -565,6 +600,52 @@ defmodule StickerShopWeb.ShopLive do
      |> assign(:placed_order, nil)
      |> assign(:mobile_cart_open, false)}
   end
+
+  defp close_active_sticker(socket) do
+    socket = assign(socket, active_sticker: nil, active_custom_sticker: nil)
+
+    if socket.assigns.live_action == :shared_sticker do
+      push_patch(socket, to: ~p"/")
+    else
+      socket
+    end
+  end
+
+  defp open_shared_catalog_sticker(socket, sticker) do
+    cat = Map.get(socket.assigns.categories_by_slug, sticker.category)
+
+    if cat && Category.protected?(cat) && cat.slug not in socket.assigns.unlocked_categories do
+      {:noreply,
+       socket
+       |> assign(:active_sticker, nil)
+       |> assign(:active_custom_sticker, nil)
+       |> assign(:pending_unlock_category, cat)
+       |> assign(:pending_shared_sticker, sticker)
+       |> assign(:show_password_modal, true)
+       |> assign(:page_title, "Catégorie #{cat.name} protégée · Stickers")}
+    else
+      {:noreply,
+       socket
+       |> assign(:stickers_by_id, Map.put(socket.assigns.stickers_by_id, sticker.id, sticker))
+       |> assign(:active_sticker, sticker)
+       |> assign(:active_custom_sticker, nil)
+       |> assign(:pending_shared_sticker, nil)
+       |> assign(:preview_scale_mode, "hd")
+       |> assign(:page_title, "#{sticker.name} · Sticker")}
+    end
+  end
+
+  @doc """
+  Returns the unique direct-link path of a sticker (`/s/:token`), if any.
+  """
+  def share_path_for_sticker(_sticker, %{public_token: token}) when is_binary(token),
+    do: ~p"/s/#{token}"
+
+  def share_path_for_sticker(%{share_token: token}, _custom)
+      when is_binary(token) and token != "",
+      do: ~p"/s/#{token}"
+
+  def share_path_for_sticker(_sticker, _custom), do: nil
 
   defp open_sticker_modal(raw_id, socket) do
     case Integer.parse(raw_id) do

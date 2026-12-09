@@ -687,6 +687,88 @@ defmodule StickerShopWeb.ShopLiveTest do
              live(conn, ~p"/s/unknown-token-123456")
   end
 
+  test "every public sticker has a unique /s/:share_token link opening its modal", %{
+    conn: conn,
+    phoenix: phoenix
+  } do
+    {:ok, view, _html} = live(conn, ~p"/s/#{phoenix.share_token}")
+
+    assert has_element?(view, "#sticker-order-modal")
+    assert has_element?(view, "#sticker-dimensions-#{phoenix.id}")
+    assert has_element?(view, ~s(#share-sticker-btn[data-share-path="/s/#{phoenix.share_token}"]))
+
+    view |> element("#modal-quick-add-btn") |> render_click()
+    assert has_element?(view, "#cart-count", "1")
+
+    view |> element("#close-sticker-modal-btn") |> render_click()
+    assert_patch(view, ~p"/")
+    refute has_element?(view, "#sticker-order-modal")
+  end
+
+  test "shared link of a protected sticker requires the category password first", %{
+    conn: conn,
+    bicus_sam: bicus_sam
+  } do
+    {:ok, view, html} = live(conn, ~p"/s/#{bicus_sam.share_token}")
+
+    assert has_element?(view, "#bicus-password-modal")
+    refute has_element?(view, "#sticker-order-modal")
+    refute html =~ bicus_sam.name
+
+    # Mauvais mot de passe -> toujours rien d'affiché
+    view |> form("#bicus-password-modal form", %{"password" => "nope"}) |> render_submit()
+    refute has_element?(view, "#sticker-order-modal")
+
+    # Bon mot de passe -> ouverture immédiate du sticker
+    view |> form("#bicus-password-modal form", %{"password" => "bicus123"}) |> render_submit()
+    assert has_element?(view, "#sticker-order-modal")
+    assert has_element?(view, "#sticker-dimensions-#{bicus_sam.id}")
+  end
+
+  test "cancelling the password modal on a protected shared link goes back home", %{
+    conn: conn,
+    bicus_sam: bicus_sam
+  } do
+    {:ok, view, _html} = live(conn, ~p"/s/#{bicus_sam.share_token}")
+    assert has_element?(view, "#bicus-password-modal")
+
+    view |> element("#bicus-password-modal button", "Annuler") |> render_click()
+    assert_patch(view, ~p"/")
+    refute has_element?(view, "#bicus-password-modal")
+    refute has_element?(view, "#sticker-order-modal")
+  end
+
+  test "text boldness slider exists and boldness is persisted with a created-banner", %{
+    conn: conn
+  } do
+    png_bytes =
+      <<137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+        6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 84, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0,
+        1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130>>
+
+    {:ok, view, _html} = live(conn, ~p"/creer")
+    assert has_element?(view, "#custom-text-sliders #custom-text-boldness")
+
+    render_hook(view, "create_custom_sticker", %{
+      "top_text" => "GRAS",
+      "bottom_text" => "TEST",
+      "text_boldness" => 3,
+      "image_data_url" => "data:image/png;base64," <> Base.encode64(png_bytes),
+      "format" => "standard_6x6",
+      "quantity" => 1
+    })
+
+    assert_push_event(view, "custom_sticker_saved", %{token: token})
+    assert has_element?(view, "#custom-created-banner")
+    [custom] = StickerShop.CustomStickers.list_by_tokens([token])
+    assert custom.text_boldness == 3
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
+    end)
+  end
+
   test "orders a sticker with a custom proportional size and live price calculation", %{
     conn: conn,
     phoenix: phoenix

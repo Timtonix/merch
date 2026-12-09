@@ -1526,6 +1526,42 @@
               </div>
 
               <div class="flex items-center gap-1">
+                <button
+                  id="admin-copy-sticker-link"
+                  type="button"
+                  phx-hook=".AdminCopyLink"
+                  data-share-path={~p"/s/#{sticker.share_token}"}
+                  class="inline-flex items-center gap-1 rounded-xl border border-zinc-200 px-2 py-1 text-[11px] font-semibold text-zinc-600 transition hover:bg-zinc-100 active:scale-95 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  <.icon name="hero-link" class="size-3.5" />
+                  <span data-copy-label>Lien direct</span>
+                </button>
+
+                <script :type={Phoenix.LiveView.ColocatedHook} name=".AdminCopyLink">
+                  export default {
+                    mounted() {
+                      this.onClick = async () => {
+                        const rel = this.el.dataset.sharePath;
+                        if (!rel) return;
+                        const labelEl = this.el.querySelector("[data-copy-label]");
+                        try {
+                          await navigator.clipboard.writeText(`${window.location.origin}${rel}`);
+                          if (labelEl) {
+                            labelEl.textContent = "Lien copié ✓";
+                            setTimeout(() => { labelEl.textContent = "Lien direct"; }, 1800);
+                          }
+                        } catch (_e) {
+                          if (labelEl) labelEl.textContent = rel;
+                        }
+                      };
+                      this.el.addEventListener("click", this.onClick);
+                    },
+                    destroyed() {
+                      if (this.onClick) this.el.removeEventListener("click", this.onClick);
+                    }
+                  };
+                </script>
+
                 <%= if length(@filtered_admin_stickers) > 1 do %>
                   <button
                     id="admin-modal-prev-sticker"

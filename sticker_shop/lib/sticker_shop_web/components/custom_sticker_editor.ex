@@ -12,6 +12,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
 
   attr :formats, :list, required: true
   attr :my_custom_stickers, :list, default: []
+  attr :last_created_custom, :any, default: nil
   attr :quantities, :map, default: %{}
 
   def editor(assigns) do
@@ -28,6 +29,84 @@ defmodule StickerShopWeb.CustomStickerEditor do
         </.link>
       </div>
 
+      <div
+        :if={@last_created_custom && @last_created_custom.sticker}
+        id="custom-created-banner"
+        class="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/40"
+      >
+        <img
+          src={Catalog.thumbnail_path(@last_created_custom.sticker.image_path)}
+          onerror={"this.onerror=null;this.src='#{@last_created_custom.sticker.image_path}'"}
+          alt={@last_created_custom.sticker.name}
+          class="size-14 shrink-0 rounded-xl bg-white object-contain p-1 shadow-2xs"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+            Sticker créé et ajouté au panier ✓
+          </p>
+          <p class="truncate text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+            {@last_created_custom.sticker.name}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="share-created-custom-btn"
+            type="button"
+            phx-hook=".ShareCreatedLink"
+            data-share-path={~p"/s/#{@last_created_custom.public_token}"}
+            data-share-title={@last_created_custom.sticker.name}
+            class="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 active:scale-95 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-200"
+          >
+            <.icon name="hero-share" class="size-3.5" />
+            <span data-share-label>Partager le lien</span>
+          </button>
+          <button
+            id="created-open-cart-btn"
+            type="button"
+            phx-click="open_cart_drawer"
+            class="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-600 active:scale-95"
+          >
+            <.icon name="hero-shopping-bag" class="size-3.5" />
+            <span>Voir le panier</span>
+          </button>
+        </div>
+
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".ShareCreatedLink">
+          export default {
+            mounted() {
+              this.onClick = async () => {
+                const rel = this.el.dataset.sharePath;
+                if (!rel) return;
+                const url = `${window.location.origin}${rel}`;
+                const title = this.el.dataset.shareTitle || "Sticker";
+                const labelEl = this.el.querySelector("[data-share-label]");
+                if (matchMedia("(pointer: coarse)").matches && navigator.share) {
+                  try {
+                    await navigator.share({ title, url });
+                    return;
+                  } catch (e) {
+                    if (e && e.name === "AbortError") return;
+                  }
+                }
+                try {
+                  await navigator.clipboard.writeText(url);
+                  if (labelEl) {
+                    labelEl.textContent = "Lien copié ✓";
+                    setTimeout(() => { labelEl.textContent = "Partager le lien"; }, 1800);
+                  }
+                } catch (_e) {
+                  if (labelEl) labelEl.textContent = rel;
+                }
+              };
+              this.el.addEventListener("click", this.onClick);
+            },
+            destroyed() {
+              if (this.onClick) this.el.removeEventListener("click", this.onClick);
+            }
+          };
+        </script>
+      </div>
+
       <section
         id="custom-sticker-editor"
         phx-hook="CustomStickerEditor"
@@ -35,12 +114,20 @@ defmodule StickerShopWeb.CustomStickerEditor do
       >
         <div class="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <!-- Colonne gauche : Aperçu SVG interactif + Zoom/Position -->
-          <div class="space-y-4">
+          <div class="space-y-4 md:sticky md:top-24">
             <div
               id="custom-svg-stage"
               phx-update="ignore"
-              class="vinyl-studio-bg relative mx-auto aspect-square w-full max-w-[340px] cursor-grab overflow-hidden rounded-3xl border border-zinc-200/90 p-3 shadow-sm touch-none select-none active:cursor-grabbing dark:border-zinc-700"
+              class="vinyl-studio-bg relative mx-auto aspect-square w-full max-w-[340px] cursor-grab overflow-hidden rounded-3xl border border-zinc-200/90 p-3 shadow-sm transition touch-none select-none active:cursor-grabbing dark:border-zinc-700"
             >
+            </div>
+
+            <div
+              id="custom-stage-loader"
+              class="pointer-events-none mx-auto -mt-4 hidden max-w-[340px] items-center justify-center gap-2 rounded-full bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg"
+            >
+              <span class="size-3 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              <span id="custom-stage-loader-text">Traitement...</span>
             </div>
 
             <!-- Contrôles Zoom & Recentrer -->
@@ -417,6 +504,30 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
                   >
                     330
+                  </span>
+                </div>
+
+                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
+                  <label
+                    for="custom-text-boldness"
+                    class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                  >
+                    Épaisseur
+                  </label>
+                  <input
+                    id="custom-text-boldness"
+                    type="range"
+                    min="0"
+                    max="8"
+                    step="1"
+                    value="1"
+                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                  />
+                  <span
+                    id="custom-text-boldness-label"
+                    class="text-right text-[11px] font-bold text-zinc-500"
+                  >
+                    Normal
                   </span>
                 </div>
               </div>

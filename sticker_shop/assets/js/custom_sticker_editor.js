@@ -6,7 +6,18 @@ const convertHeic = heic2any?.default || heic2any;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const FONT_FAMILY =
-  "'StickerFuturaBlack', 'Jost* Black', 'Jost*', Futura, 'DejaVu Sans', sans-serif";
+  "'StickerFuturaBlack', 'Jost* Black', 'Jost* Bold', 'Jost*', Futura, 'DejaVu Sans', sans-serif";
+const BOLDNESS_LABELS = [
+  "Fin",
+  "Normal",
+  "Gras",
+  "Gras +",
+  "Très gras",
+  "Épais",
+  "Très épais",
+  "Massif",
+  "Ultra",
+];
 const RAINBOW_PALETTE = [
   "#fc3030",
   "#fc741c",
@@ -308,6 +319,7 @@ export const CustomStickerEditor = {
       cutoutCleanup: 130,
       fontSize: 76,
       letterSpacing: 330,
+      textBoldness: 1,
       zoom: 1.0,
       offsetX: 0,
       offsetY: 0,
@@ -333,6 +345,10 @@ export const CustomStickerEditor = {
     this.fontSizeLabel = this.el.querySelector("#custom-font-size-label");
     this.letterSpacingInput = this.el.querySelector("#custom-letter-spacing");
     this.letterSpacingLabel = this.el.querySelector("#custom-letter-spacing-label");
+    this.boldnessInput = this.el.querySelector("#custom-text-boldness");
+    this.boldnessLabel = this.el.querySelector("#custom-text-boldness-label");
+    this.stageLoader = this.el.querySelector("#custom-stage-loader");
+    this.stageLoaderText = this.el.querySelector("#custom-stage-loader-text");
     this.zoomRange = this.el.querySelector("#custom-zoom-range");
     this.zoomLabel = this.el.querySelector("#custom-zoom-label");
     this.removeBgBtn = this.el.querySelector("#custom-remove-bg-btn");
@@ -566,11 +582,25 @@ export const CustomStickerEditor = {
     }
 
     this.textLayer.innerHTML = "";
-    this.appendCurvedText(s.topText.trim(), "top", s.textStyle, s.fontSize, s.letterSpacing);
-    this.appendCurvedText(s.bottomText.trim(), "bottom", s.textStyle, s.fontSize, s.letterSpacing);
+    this.appendCurvedText(
+      s.topText.trim(),
+      "top",
+      s.textStyle,
+      s.fontSize,
+      s.letterSpacing,
+      s.textBoldness
+    );
+    this.appendCurvedText(
+      s.bottomText.trim(),
+      "bottom",
+      s.textStyle,
+      s.fontSize,
+      s.letterSpacing,
+      s.textBoldness
+    );
   },
 
-  appendCurvedText(text, position, style, fontSize, letterSpacing) {
+  appendCurvedText(text, position, style, fontSize, letterSpacing, boldness = 1) {
     if (!text) return;
 
     const graphemes = Array.from(text);
@@ -580,7 +610,8 @@ export const CustomStickerEditor = {
       widths.reduce((acc, w) => acc + w, 0) + gap * Math.max(0, graphemes.length - 1);
     const radius = 445.0;
     const totalAngle = totalLen / radius;
-    const boldStroke = Math.max(2.0, fontSize * 0.06).toFixed(2);
+    const fontWeight = boldness === 0 ? "700" : "900";
+    const boldStroke = (fontSize * Math.max(0, boldness - 1) * 0.01).toFixed(2);
 
     const startAngle =
       position === "top" ? -Math.PI / 2 - totalAngle / 2 : Math.PI / 2 + totalAngle / 2;
@@ -616,14 +647,18 @@ export const CustomStickerEditor = {
       t.setAttribute("dy", "0.35em");
       t.setAttribute("transform", `rotate(${rotDeg.toFixed(2)} ${x} ${y})`);
       t.setAttribute("font-family", FONT_FAMILY);
-      t.setAttribute("font-weight", "900");
+      t.setAttribute("font-weight", fontWeight);
       t.setAttribute("font-size", String(fontSize));
       t.setAttribute("text-anchor", "middle");
       t.setAttribute("fill", color);
-      t.setAttribute("stroke", color);
-      t.setAttribute("stroke-width", boldStroke);
-      t.setAttribute("stroke-linejoin", "round");
-      t.setAttribute("stroke-linecap", "round");
+      if (boldness >= 2) {
+        t.setAttribute("stroke", color);
+        t.setAttribute("stroke-width", boldStroke);
+        t.setAttribute("stroke-linejoin", "round");
+        t.setAttribute("stroke-linecap", "round");
+      } else {
+        t.setAttribute("stroke", "none");
+      }
       t.textContent = ch;
       this.textLayer.appendChild(t);
     }
@@ -635,6 +670,19 @@ export const CustomStickerEditor = {
 
     if (this.fontSizeLabel) this.fontSizeLabel.textContent = `${s.fontSize} px`;
     if (this.letterSpacingLabel) this.letterSpacingLabel.textContent = `${s.letterSpacing}`;
+    if (this.boldnessInput) this.boldnessInput.value = String(s.textBoldness);
+    if (this.boldnessLabel) {
+      this.boldnessLabel.textContent = BOLDNESS_LABELS[s.textBoldness] || "Normal";
+    }
+    if (this.stage) {
+      this.stage.classList.toggle("cursor-pointer", !hasPhoto);
+      this.stage.classList.toggle("cursor-grab", hasPhoto);
+    }
+    if (this.stageLoader) {
+      const busy = s.busyBgRemoval || s.busyUpload;
+      this.stageLoader.classList.toggle("hidden", !busy);
+      this.stageLoader.classList.toggle("flex", busy);
+    }
     if (this.zoomRange) this.zoomRange.value = s.zoom.toFixed(2);
     if (this.zoomLabel) this.zoomLabel.textContent = `${Math.round(s.zoom * 100)}%`;
     if (this.cutoutCleanupLabel) this.cutoutCleanupLabel.textContent = String(s.cutoutCleanup);
@@ -794,6 +842,9 @@ export const CustomStickerEditor = {
       this.bgProgressWrap.classList.remove("hidden");
       this.bgProgressBar.style.width = "45%";
       this.bgProgressText.textContent = "Conversion de la photo iPhone (HEIC)...";
+      if (this.stageLoaderText) {
+        this.stageLoaderText.textContent = "Conversion HEIC...";
+      }
     }
 
     try {
@@ -848,6 +899,7 @@ export const CustomStickerEditor = {
     if (this.bgProgressWrap) this.bgProgressWrap.classList.remove("hidden");
     if (this.bgProgressBar) this.bgProgressBar.style.width = "10%";
     if (this.bgProgressText) this.bgProgressText.textContent = "Chargement du détourage IA HD...";
+    if (this.stageLoaderText) this.stageLoaderText.textContent = "Détourage IA...";
 
     try {
       const inputBlob = dataUrlToBlob(this.state.originalDataUrl);
@@ -860,6 +912,9 @@ export const CustomStickerEditor = {
             this.bgProgressBar.style.width = `${pct}%`;
             const phase = key && key.includes("fetch") ? "Téléchargement modèle IA" : "Détourage du sujet";
             this.bgProgressText.textContent = `${phase} (${pct}%)...`;
+            if (this.stageLoaderText) {
+              this.stageLoaderText.textContent = `${phase} (${pct}%)`;
+            }
           }
         },
       });
@@ -906,6 +961,7 @@ export const CustomStickerEditor = {
         inner_bg_color: s.bgRemoved ? s.innerBgColor : "#ffffff",
         font_size: s.fontSize,
         letter_spacing: s.letterSpacing,
+        text_boldness: s.textBoldness,
         zoom: Number(s.zoom.toFixed(3)),
         offset_x: Number(s.offsetX.toFixed(2)),
         offset_y: Number(s.offsetY.toFixed(2)),
@@ -944,11 +1000,22 @@ export const CustomStickerEditor = {
       if (file) this.handleFileSelected(file);
     });
 
+    on(this.stage, "click", () => {
+      if (!this.state.originalDataUrl && this.photoInput) {
+        this.photoInput.click();
+      }
+    });
+
     on(this.stage, "dragover", (e) => {
       e.preventDefault();
+      this.stage.classList.add("ring-2", "ring-emerald-500", "border-emerald-400");
+    });
+    on(this.stage, "dragleave", () => {
+      this.stage.classList.remove("ring-2", "ring-emerald-500", "border-emerald-400");
     });
     on(this.stage, "drop", (e) => {
       e.preventDefault();
+      this.stage.classList.remove("ring-2", "ring-emerald-500", "border-emerald-400");
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (file) this.handleFileSelected(file);
     });
@@ -972,6 +1039,13 @@ export const CustomStickerEditor = {
     on(this.letterSpacingInput, "input", (e) => {
       const parsed = parseInt(e.target.value, 10);
       this.state.letterSpacing = clamp(Number.isNaN(parsed) ? 330 : parsed, 0, 500);
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    on(this.boldnessInput, "input", (e) => {
+      const parsed = parseInt(e.target.value, 10);
+      this.state.textBoldness = clamp(Number.isNaN(parsed) ? 1 : parsed, 0, 8);
       this.syncUi();
       this.renderSvg();
     });

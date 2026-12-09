@@ -312,6 +312,7 @@ defmodule StickerShop.CustomStickers do
       inner_bg_color: fetch_param(params, :inner_bg_color) || "#ffffff",
       font_size: fetch_param(params, :font_size) || 76,
       letter_spacing: fetch_param(params, :letter_spacing) || 330,
+      text_boldness: fetch_param(params, :text_boldness) || 1,
       zoom: fetch_param(params, :zoom) || 1.0,
       offset_x: fetch_param(params, :offset_x) || 0.0,
       offset_y: fetch_param(params, :offset_y) || 0.0,

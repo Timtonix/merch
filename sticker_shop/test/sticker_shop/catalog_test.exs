@@ -45,6 +45,19 @@ defmodule StickerShop.CatalogTest do
       assert Catalog.list_active_stickers() == [active]
     end
 
+    test "stickers get a unique auto-generated share_token and can be fetched by it when active" do
+      {:ok, a} = Catalog.create_sticker(@valid_attrs)
+      {:ok, b} = Catalog.create_sticker(Map.put(@valid_attrs, :name, "Autre"))
+      {:ok, off} = Catalog.create_sticker(Map.merge(@valid_attrs, %{name: "Off", active: false}))
+
+      assert byte_size(a.share_token) >= 10
+      assert a.share_token != b.share_token
+      assert Catalog.get_active_sticker_by_share_token(a.share_token).id == a.id
+      assert is_nil(Catalog.get_active_sticker_by_share_token(off.share_token))
+      assert is_nil(Catalog.get_active_sticker_by_share_token("inconnu-12345"))
+      assert is_nil(Catalog.get_active_sticker_by_share_token(nil))
+    end
+
     test "format_price_cents/1 formats euro amounts" do
       assert Catalog.format_price_cents(0) == "0,00 €"
       assert Catalog.format_price_cents(350) == "3,50 €"

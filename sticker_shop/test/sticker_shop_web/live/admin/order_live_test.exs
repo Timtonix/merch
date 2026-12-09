@@ -210,6 +210,11 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     view |> element("#admin-sticker-tile-#{sticker.id}") |> render_click()
     assert has_element?(view, "#admin-sticker-modal")
 
+    assert has_element?(
+             view,
+             ~s(#admin-copy-sticker-link[data-share-path="/s/#{sticker.share_token}"])
+           )
+
     # Passage en Bicus
     view |> element("#sticker-#{sticker.id}-cat-bicus") |> render_click()
     assert Catalog.get_sticker!(sticker.id).category == "bicus"

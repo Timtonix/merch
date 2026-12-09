@@ -20,6 +20,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     field :inner_bg_color, :string, default: "#ffffff"
     field :font_size, :integer, default: 76
     field :letter_spacing, :integer, default: 330
+    field :text_boldness, :integer, default: 1
     field :zoom, :float, default: 1.0
     field :offset_x, :float, default: 0.0
     field :offset_y, :float, default: 0.0
@@ -53,6 +54,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
       :inner_bg_color,
       :font_size,
       :letter_spacing,
+      :text_boldness,
       :zoom,
       :offset_x,
       :offset_y,
@@ -78,6 +80,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     |> validate_format(:drop_shadow_color, ~r/^#[0-9a-fA-F]{6}$/)
     |> validate_number(:font_size, greater_than_or_equal_to: 40, less_than_or_equal_to: 92)
     |> validate_number(:letter_spacing, greater_than_or_equal_to: 0, less_than_or_equal_to: 500)
+    |> validate_number(:text_boldness, greater_than_or_equal_to: 0, less_than_or_equal_to: 8)
     |> validate_number(:zoom, greater_than_or_equal_to: 0.4, less_than_or_equal_to: 4.0)
     |> validate_number(:offset_x, greater_than_or_equal_to: -400.0, less_than_or_equal_to: 400.0)
     |> validate_number(:offset_y, greater_than_or_equal_to: -400.0, less_than_or_equal_to: 400.0)

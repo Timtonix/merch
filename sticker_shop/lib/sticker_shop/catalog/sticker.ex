@@ -20,6 +20,7 @@ defmodule StickerShop.Catalog.Sticker do
     field :tags, {:array, :string}, default: []
     field :active, :boolean, default: true
     field :custom, :boolean, default: false
+    field :share_token, :string
 
     has_many :order_items, StickerShop.Orders.OrderItem
 
@@ -42,6 +43,8 @@ defmodule StickerShop.Catalog.Sticker do
       :custom
     ])
     |> normalize_tags_change()
+    |> ensure_share_token()
+    |> unique_constraint(:share_token)
     |> validate_required([:name, :unit_price_cents, :image_path, :width_mm, :height_mm])
     |> validate_length(:name, min: 1, max: 120)
     |> validate_length(:category, min: 1, max: 60)
@@ -50,6 +53,20 @@ defmodule StickerShop.Catalog.Sticker do
     |> validate_number(:height_mm, greater_than: 0, less_than_or_equal_to: @max_a4_long_mm)
     |> validate_fits_a4()
     |> validate_length(:image_path, min: 1, max: 500)
+  end
+
+  @doc """
+  Generates a short URL-safe unique token used for the sticker's direct link.
+  """
+  def generate_share_token do
+    Base.url_encode64(:crypto.strong_rand_bytes(9), padding: false)
+  end
+
+  defp ensure_share_token(changeset) do
+    case get_field(changeset, :share_token) do
+      token when is_binary(token) and token != "" -> changeset
+      _ -> put_change(changeset, :share_token, generate_share_token())
+    end
   end
 
   @doc """

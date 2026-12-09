@@ -106,6 +106,14 @@
 
 @font-face {
   font-family: "StickerFuturaBlack";
+  src: url("/fonts/Jost-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "StickerFuturaBlack";
   src: url("/fonts/Jost-Black.ttf") format("truetype");
   font-weight: 900;
   font-style: normal;

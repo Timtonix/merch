@@ -37,6 +37,19 @@ defmodule StickerShop.Catalog do
 
   def get_sticker(id), do: Repo.get(Sticker, id)
 
+  @doc """
+  Fetches an active, non-custom catalog sticker by its unique direct-link token.
+  """
+  def get_active_sticker_by_share_token(token)
+      when is_binary(token) and byte_size(token) >= 8 and byte_size(token) <= 128 do
+    Repo.one(
+      from s in Sticker,
+        where: s.share_token == ^token and s.active == true and s.custom == false
+    )
+  end
+
+  def get_active_sticker_by_share_token(_), do: nil
+
   def create_sticker(attrs) do
     %Sticker{}
     |> Sticker.changeset(attrs)

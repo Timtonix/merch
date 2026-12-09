@@ -41,10 +41,11 @@ defmodule StickerShop.CustomStickersTest do
       # librsvg does not support <textPath>; curved glyphs must be placed via transform="rotate(...)"
       refute svg =~ "<textPath"
       assert svg =~ ~s(transform="rotate()
-      assert svg =~ ~s('Jost* Black', 'Jost*')
+      assert svg =~ ~s('Jost* Black', 'Jost* Bold', 'Jost*')
       assert svg =~ ~s(font-weight="900")
-      # Default text_style is white (no red outline option anymore) + bold reinforcement stroke
-      assert svg =~ ~s(fill="#ffffff" stroke="#ffffff")
+
+      # Default text_style is white (no red outline option anymore); default boldness has no stroke bloat
+      assert svg =~ ~s(fill="#ffffff" stroke="none")
       refute svg =~ ~s(stroke="#dc2626")
       # Not bg_removed -> inner circle stays #ffffff and image fills edge-to-edge (slice)
       assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#ffffff" />)
@@ -71,11 +72,40 @@ defmodule StickerShop.CustomStickersTest do
 
       assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#2563eb" />)
       assert svg =~ ~s(preserveAspectRatio="xMidYMid meet")
-      assert svg =~ ~s(fill="#fc3030" stroke="#fc3030")
-      assert svg =~ ~s(fill="#fc741c" stroke="#fc741c")
-      assert svg =~ ~s(fill="#fcdc58" stroke="#fcdc58")
+      assert svg =~ ~s(fill="#fc3030" stroke="none")
+      assert svg =~ ~s(fill="#fc741c" stroke="none")
+      assert svg =~ ~s(fill="#fcdc58" stroke="none")
       # Space does not advance rainbow index, so D gets 4th color (#00bc60)
-      assert svg =~ ~s(fill="#00bc60" stroke="#00bc60")
+      assert svg =~ ~s(fill="#00bc60" stroke="none")
+    end
+
+    test "text_boldness controls font weight and same-color stroke" do
+      base = %{top_text: "BICUS", bottom_text: ""}
+
+      default_svg = SvgBuilder.build(base, valid_png_data_url())
+      assert default_svg =~ ~s(font-weight="900")
+      assert default_svg =~ ~s(fill="#ffffff" stroke="none")
+
+      light_svg = SvgBuilder.build(Map.put(base, :text_boldness, 0), valid_png_data_url())
+      assert light_svg =~ ~s(font-weight="700")
+      assert light_svg =~ ~s(stroke="none")
+
+      heavy_svg = SvgBuilder.build(Map.put(base, :text_boldness, 5), valid_png_data_url())
+      assert heavy_svg =~ ~s(font-weight="900")
+      assert heavy_svg =~ ~s(stroke="#ffffff" stroke-width="3.04")
+    end
+
+    test "CustomSticker validates text_boldness between 0 and 8" do
+      attrs = %{
+        public_token: "tok_12345678",
+        source_image_path: "/a.png",
+        rendered_image_path: "/b.png"
+      }
+
+      assert CustomSticker.changeset(%CustomSticker{}, Map.put(attrs, :text_boldness, 0)).valid?
+      assert CustomSticker.changeset(%CustomSticker{}, Map.put(attrs, :text_boldness, 8)).valid?
+      refute CustomSticker.changeset(%CustomSticker{}, Map.put(attrs, :text_boldness, -1)).valid?
+      refute CustomSticker.changeset(%CustomSticker{}, Map.put(attrs, :text_boldness, 9)).valid?
     end
 
     test "CustomSticker schema only allows white and rainbow text styles" do

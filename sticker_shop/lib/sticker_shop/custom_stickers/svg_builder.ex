@@ -17,7 +17,7 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     "#8c50fc"
   ]
 
-  @font_family "'StickerFuturaBlack', 'Jost* Black', 'Jost*', Futura, 'DejaVu Sans', sans-serif"
+  @font_family "'StickerFuturaBlack', 'Jost* Black', 'Jost* Bold', 'Jost*', Futura, 'DejaVu Sans', sans-serif"
 
   @doc """
   Builds the complete SVG XML document string for the given parameters and image data URI.
@@ -56,6 +56,7 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
 
     font_size = fetch_int(params, :font_size, 76) |> max(40) |> min(92)
     letter_spacing = fetch_int(params, :letter_spacing, 330) |> max(0) |> min(500)
+    text_boldness = fetch_int(params, :text_boldness, 1) |> max(0) |> min(8)
 
     zoom = fetch_float(params, :zoom, 1.0) |> max(0.4) |> min(4.0)
     offset_x = fetch_float(params, :offset_x, 0.0) |> max(-400.0) |> min(400.0)
@@ -111,8 +112,8 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
       <circle cx="500" cy="500" r="390" fill="none" stroke="#000000" stroke-width="5" />
 
       <!-- Textes courbés en coordonnées polaires (compatible navigateur + librsvg) -->
-      #{render_curved_text(top_text, :top, text_style, font_size, letter_spacing)}
-      #{render_curved_text(bottom_text, :bottom, text_style, font_size, letter_spacing)}
+      #{render_curved_text(top_text, :top, text_style, font_size, letter_spacing, text_boldness)}
+      #{render_curved_text(bottom_text, :bottom, text_style, font_size, letter_spacing, text_boldness)}
     </svg>
     """
   end
@@ -156,9 +157,9 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     """
   end
 
-  defp render_curved_text("", _position, _style, _font_size, _letter_spacing), do: ""
+  defp render_curved_text("", _position, _style, _font_size, _letter_spacing, _boldness), do: ""
 
-  defp render_curved_text(text, position, style, font_size, letter_spacing) do
+  defp render_curved_text(text, position, style, font_size, letter_spacing, boldness) do
     graphemes = String.graphemes(text)
     glyph_widths = Enum.map(graphemes, &(char_advance_em(&1) * font_size))
     gap = font_size * (letter_spacing / 1000.0)
@@ -166,7 +167,8 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     total_len = Enum.sum(glyph_widths) + gap * max(0, count - 1)
     radius = 445.0
     total_angle = total_len / radius
-    bold_stroke = fmt_float(max(2.0, font_size * 0.06))
+    font_weight = if boldness == 0, do: "700", else: "900"
+    bold_stroke = fmt_float(font_size * max(0, boldness - 1) * 0.01)
 
     start_angle =
       if position == :top do
@@ -207,8 +209,15 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
               "#ffffff"
             end
 
+          stroke_attrs =
+            if boldness >= 2 do
+              ~s{stroke="#{color}" stroke-width="#{bold_stroke}" stroke-linejoin="round" stroke-linecap="round"}
+            else
+              ~s{stroke="none"}
+            end
+
           node =
-            ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" text-anchor="middle" fill="#{color}" stroke="#{color}" stroke-width="#{bold_stroke}" stroke-linejoin="round" stroke-linecap="round">#{xml_escape(ch)}</text>}
+            ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="#{font_weight}" font-size="#{font_size}" text-anchor="middle" fill="#{color}" #{stroke_attrs}>#{xml_escape(ch)}</text>}
 
           {[node | acc], next_dist, color_idx + 1}
         end
