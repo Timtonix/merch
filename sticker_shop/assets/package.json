@@ -2,6 +2,7 @@
   "name": "sticker_shop_assets",
   "private": true,
   "dependencies": {
-    "@imgly/background-removal": "^1.7.0"
+    "@imgly/background-removal": "^1.7.0",
+    "heic2any": "^0.0.4"
   }
 }

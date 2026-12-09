@@ -59,6 +59,7 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:pending_unlock_category, nil)
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
+      |> assign(:active_custom_sticker, nil)
       |> assign(:preview_scale_mode, "hd")
       |> assign(:my_custom_stickers, [])
       |> assign(:initialized_params?, false)
@@ -76,24 +77,44 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   @impl true
-  def handle_params(_params, _uri, socket) do
-    page_title =
-      if socket.assigns.live_action == :customizer do
-        "Créer mon sticker rond"
-      else
-        "Boutique · Stickers"
-      end
-
-    socket = assign(socket, :page_title, page_title)
-
+  def handle_params(params, _uri, socket) do
     socket =
-      if socket.assigns.initialized_params? and socket.assigns.live_action == :index do
+      if socket.assigns.initialized_params? and socket.assigns.live_action != :customizer do
         apply_filter(socket, socket.assigns.selected_category, socket.assigns.search_query)
       else
         assign(socket, :initialized_params?, true)
       end
 
-    {:noreply, socket}
+    case socket.assigns.live_action do
+      :customizer ->
+        {:noreply, assign(socket, :page_title, "Créer mon sticker rond")}
+
+      :shared_custom ->
+        token = Map.get(params, "token")
+
+        case CustomStickers.get_by_token(token) do
+          %{sticker: %{id: sid} = sticker} = custom ->
+            stickers_by_id = Map.put(socket.assigns.stickers_by_id, sid, sticker)
+
+            {:noreply,
+             socket
+             |> assign(:stickers_by_id, stickers_by_id)
+             |> assign(:active_sticker, sticker)
+             |> assign(:active_custom_sticker, custom)
+             |> assign(:preview_scale_mode, "hd")
+             |> assign(:page_title, "#{sticker.name} · Sticker partagé")}
+
+          _ ->
+            {:noreply,
+             socket
+             |> assign(:page_title, "Boutique · Stickers")
+             |> put_flash(:error, "Ce sticker partagé est introuvable.")
+             |> push_patch(to: ~p"/")}
+        end
+
+      _ ->
+        {:noreply, assign(socket, :page_title, "Boutique · Stickers")}
+    end
   end
 
   @impl true
@@ -140,11 +161,11 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("close_sticker_modal", _params, socket) do
-    {:noreply, assign(socket, :active_sticker, nil)}
+    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
   end
 
   def handle_event("close_preview", _params, socket) do
-    {:noreply, assign(socket, :active_sticker, nil)}
+    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
   end
 
   def handle_event("navigate_sticker", %{"dir" => dir}, socket) when dir in ["prev", "next"] do
@@ -157,7 +178,7 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("modal_keydown", %{"key" => "Escape"}, socket) do
-    {:noreply, assign(socket, :active_sticker, nil)}
+    {:noreply, assign(socket, active_sticker: nil, active_custom_sticker: nil)}
   end
 
   def handle_event("modal_keydown", %{"key" => "ArrowLeft"}, socket) do
@@ -176,7 +197,8 @@ defmodule StickerShopWeb.ShopLive do
     {:noreply,
      socket
      |> assign(:mobile_cart_open, true)
-     |> assign(:active_sticker, nil)}
+     |> assign(:active_sticker, nil)
+     |> assign(:active_custom_sticker, nil)}
   end
 
   def handle_event("close_cart_drawer", _params, socket) do
@@ -310,6 +332,43 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
+  def handle_event(
+        "request_custom_publish",
+        %{"token" => token, "category" => category_slug},
+        socket
+      ) do
+    case CustomStickers.request_publication(token, category_slug) do
+      {:ok, updated} ->
+        my_custom_stickers =
+          Enum.map(socket.assigns.my_custom_stickers, fn cs ->
+            if cs.id == updated.id, do: updated, else: cs
+          end)
+
+        active_custom_sticker =
+          if socket.assigns.active_custom_sticker &&
+               socket.assigns.active_custom_sticker.id == updated.id do
+            updated
+          else
+            socket.assigns.active_custom_sticker
+          end
+
+        cat_label = category_name(socket.assigns.categories_by_slug, updated.requested_category)
+
+        {:noreply,
+         socket
+         |> assign(:my_custom_stickers, my_custom_stickers)
+         |> assign(:active_custom_sticker, active_custom_sticker)
+         |> put_flash(
+           :info,
+           "Demande envoyée à l'admin pour ajouter ce sticker dans « #{cat_label} » !"
+         )}
+
+      {:error, _reason} ->
+        {:noreply,
+         put_flash(socket, :error, "Impossible d'envoyer cette proposition pour le moment.")}
+    end
+  end
+
   def handle_event("apply_promo_code", %{"code" => raw_code}, socket) do
     active_promotions = Promotions.list_active_promotions()
     raw_lines = cart_lines(socket.assigns.stickers_by_id, socket.assigns.quantities)
@@ -434,6 +493,7 @@ defmodule StickerShopWeb.ShopLive do
              |> assign_cart([])
              |> assign(:placed_order, order)
              |> assign(:active_sticker, nil)
+             |> assign(:active_custom_sticker, nil)
              |> assign(:form, to_form(checkout_changeset(%{}), as: :checkout))
              |> apply_filter(socket.assigns.selected_category, socket.assigns.search_query)
              |> put_flash(
@@ -470,9 +530,25 @@ defmodule StickerShopWeb.ShopLive do
   defp open_sticker_modal(raw_id, socket) do
     case Integer.parse(raw_id) do
       {id, ""} ->
+        sticker = Map.get(socket.assigns.stickers_by_id, id)
+
+        custom =
+          cond do
+            is_nil(sticker) ->
+              nil
+
+            Map.get(sticker, :custom, false) ->
+              Enum.find(socket.assigns.my_custom_stickers, &(&1.sticker_id == id)) ||
+                CustomStickers.get_by_sticker_id(id)
+
+            true ->
+              nil
+          end
+
         {:noreply,
          socket
-         |> assign(:active_sticker, Map.get(socket.assigns.stickers_by_id, id))
+         |> assign(:active_sticker, sticker)
+         |> assign(:active_custom_sticker, custom)
          |> assign(:preview_scale_mode, "hd")}
 
       _ ->
@@ -613,7 +689,8 @@ defmodule StickerShopWeb.ShopLive do
   defp maybe_stream_insert_catalog_sticker(socket, %{custom: true}), do: socket
 
   defp maybe_stream_insert_catalog_sticker(socket, sticker) do
-    if socket.assigns.live_action == :index do
+    if socket.assigns.live_action != :customizer and
+         sticker.id in socket.assigns.filtered_sticker_ids do
       stream_insert(socket, :stickers, sticker)
     else
       socket

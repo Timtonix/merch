@@ -3,6 +3,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{Category, Formats, ImageOptimizer, Sticker}
+  alias StickerShop.CustomStickers
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
   alias StickerShop.Printing.SheetPacker
@@ -35,6 +36,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:active_admin_sticker, nil)
       |> assign(:edit_sticker_form, nil)
       |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
+      |> assign(:pending_custom_submissions, CustomStickers.list_pending_publications())
       |> assign(:promotions, Promotions.list_promotions())
       |> assign(:promo_tiers, [%{"min_qty" => "1", "discount_percent" => "20"}])
       |> assign(:promo_selected_sticker_ids, [])
@@ -77,11 +79,20 @@ defmodule StickerShopWeb.Admin.OrderLive do
         _ -> :pending
       end
 
-    {:noreply,
-     socket
-     |> assign(:tab, tab)
-     |> assign(:status_filter, filter)
-     |> refresh_orders(filter)}
+    socket =
+      socket
+      |> assign(:tab, tab)
+      |> assign(:status_filter, filter)
+      |> refresh_orders(filter)
+
+    socket =
+      if tab == :stickers do
+        assign(socket, :pending_custom_submissions, CustomStickers.list_pending_publications())
+      else
+        socket
+      end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -209,6 +220,41 @@ defmodule StickerShopWeb.Admin.OrderLive do
            "#{count} commande(s) marquée(s) comme imprimée(s) et notification(s) email envoyée(s)."
          )
          |> refresh_all()}
+    end
+  end
+
+  def handle_event("approve_custom_sticker", %{"custom_id" => raw_id} = params, socket) do
+    with {custom_id, ""} <- Integer.parse(raw_id),
+         {:ok, updated_cs} <- CustomStickers.approve_publication(custom_id, params) do
+      cat_label =
+        sticker_category_badge(socket.assigns.categories_by_slug, updated_cs.sticker.category)
+
+      {:noreply,
+       socket
+       |> put_flash(
+         :info,
+         "Sticker « #{updated_cs.sticker.name} » publié dans « #{cat_label} » !"
+       )
+       |> refresh_stickers()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de publier ce sticker.")}
+    end
+  end
+
+  def handle_event("reject_custom_sticker", %{"custom_id" => raw_id}, socket) do
+    with {custom_id, ""} <- Integer.parse(raw_id),
+         {:ok, _updated} <- CustomStickers.reject_publication(custom_id) do
+      {:noreply,
+       socket
+       |> put_flash(
+         :info,
+         "Proposition refusée (le créateur peut toujours le commander en privé)."
+       )
+       |> refresh_stickers()}
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Proposition introuvable.")}
     end
   end
 
@@ -1131,6 +1177,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
   defp refresh_stickers(socket) do
     stickers = Catalog.list_stickers()
     all_tags = Catalog.list_all_tags()
+    pending_custom_submissions = CustomStickers.list_pending_publications()
 
     filtered =
       filter_admin_stickers(
@@ -1148,6 +1195,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     socket
     |> assign(:stickers, stickers)
     |> assign(:all_tags, all_tags)
+    |> assign(:pending_custom_submissions, pending_custom_submissions)
     |> assign(:filtered_admin_stickers, filtered)
     |> assign(:active_admin_sticker, active_sticker)
   end

@@ -23,6 +23,7 @@ defmodule StickerShopWeb.Router do
 
     live "/", ShopLive, :index
     live "/creer", ShopLive, :customizer
+    live "/s/:token", ShopLive, :shared_custom
   end
 
   scope "/admin", StickerShopWeb.Admin do

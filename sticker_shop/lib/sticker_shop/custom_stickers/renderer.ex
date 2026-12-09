@@ -1,6 +1,6 @@
 defmodule StickerShop.CustomStickers.Renderer do
   @moduledoc """
-  Renders custom sticker SVG documents to high-resolution 300 DPI PNG files (`1800×1800 px`)
+  Renders custom sticker SVG documents to high-resolution 300 DPI PNG files (`2000×2000 px`)
   using `rsvg-convert` when available in the runtime environment, with automatic fallback
   to `libvips` (`Vix.Vips.Operation.svgload_buffer/2`).
   """
@@ -9,7 +9,7 @@ defmodule StickerShop.CustomStickers.Renderer do
 
   alias StickerShop.Catalog.ImageOptimizer
 
-  @default_size_px 1800
+  @default_size_px 2000
 
   @doc """
   Renders `svg_binary` into a PNG at `output_png_path` with target square dimension `size_px`.
@@ -47,6 +47,8 @@ defmodule StickerShop.CustomStickers.Renderer do
         "custom_sticker_#{System.unique_integer([:positive])}.svg"
       )
 
+    {env_vars, tmp_fc} = fontconfig_env()
+
     try do
       File.write!(tmp_svg, svg_binary)
 
@@ -63,6 +65,7 @@ defmodule StickerShop.CustomStickers.Renderer do
                output_png_path,
                tmp_svg
              ],
+             env: env_vars,
              stderr_to_stdout: true
            ) do
         {_out, 0} ->
@@ -77,7 +80,41 @@ defmodule StickerShop.CustomStickers.Renderer do
       end
     after
       _ = File.rm(tmp_svg)
+      if tmp_fc, do: _ = File.rm(tmp_fc)
     end
+  end
+
+  defp fontconfig_env do
+    fonts_dir = Application.app_dir(:sticker_shop, "priv/static/fonts")
+
+    if File.dir?(fonts_dir) do
+      tmp_fc =
+        Path.join(
+          System.tmp_dir!(),
+          "sticker_fonts_#{System.unique_integer([:positive])}.conf"
+        )
+
+      conf = """
+      <?xml version="1.0"?>
+      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+      <fontconfig>
+        <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+        <dir>#{xml_escape(fonts_dir)}</dir>
+      </fontconfig>
+      """
+
+      File.write!(tmp_fc, conf)
+      {[{"FONTCONFIG_FILE", tmp_fc}], tmp_fc}
+    else
+      {[], nil}
+    end
+  end
+
+  defp xml_escape(str) do
+    str
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
   end
 
   defp render_with_vips(svg_binary, output_png_path, size_px) do

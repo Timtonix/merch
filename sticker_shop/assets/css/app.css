@@ -104,6 +104,14 @@
 
 /* This file is for your main application CSS */
 
+@font-face {
+  font-family: "StickerFuturaBlack";
+  src: url("/fonts/Jost-Black.ttf") format("truetype");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Studio Vinyl dot-grid backdrop for stickers */
 .vinyl-studio-bg {
   background-color: #f4f4f5;

@@ -123,7 +123,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 <input
                   id="custom-photo-input"
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp"
                   class="sr-only"
                 />
 
@@ -145,9 +145,20 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   <.icon name="hero-arrow-uturn-left" class="size-3.5" />
                   <span>Revenir à l'image entière</span>
                 </button>
+
+                <button
+                  id="custom-bw-toggle"
+                  type="button"
+                  disabled
+                  aria-pressed="false"
+                  class="inline-flex items-center gap-1.5 rounded-2xl border border-zinc-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  <.icon name="hero-adjustments-horizontal" class="size-4" />
+                  <span>Noir & Blanc</span>
+                </button>
               </div>
 
-              <!-- Barre de progression détourage IA WebAssembly -->
+              <!-- Barre de progression détourage IA WebAssembly / Conversion HEIC -->
               <div
                 id="custom-bg-progress"
                 class="hidden space-y-1.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/40"
@@ -161,6 +172,136 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="h-full bg-emerald-600 transition-all duration-150"
                     style="width: 10%;"
                   />
+                </div>
+              </div>
+
+              <!-- Réglages avancés sur photo détourée : Nettoyage bords, Ombre nette (blur 0) & Couleur de fond -->
+              <div id="custom-cutout-controls" class="hidden space-y-3">
+                <div class="space-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/25">
+                  <div class="flex items-center justify-between gap-2">
+                    <label
+                      for="custom-cutout-cleanup"
+                      class="text-xs font-semibold text-zinc-700 dark:text-zinc-200"
+                    >
+                      Nettoyage ombres & bords
+                    </label>
+                    <span
+                      id="custom-cutout-cleanup-label"
+                      class="font-mono text-[11px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300"
+                    >
+                      130
+                    </span>
+                  </div>
+                  <input
+                    id="custom-cutout-cleanup"
+                    type="range"
+                    min="40"
+                    max="220"
+                    step="5"
+                    value="130"
+                    class="h-2 w-full cursor-pointer accent-emerald-600"
+                  />
+                  <p class="text-[11px] text-zinc-500">
+                    Monte le curseur si le détourage IA laisse un halo ou une ombre grise à côté du sujet.
+                  </p>
+                </div>
+
+                <div class="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      id="custom-drop-shadow-toggle"
+                      type="button"
+                      aria-pressed="false"
+                      class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition active:scale-[0.98]"
+                    >
+                      <.icon name="hero-square-2-stack" class="size-3.5" />
+                      <span>Ombre couleur nette (sans flou)</span>
+                    </button>
+                    <span class="text-[10px] font-medium text-zinc-500">
+                      Effet détouré décalé (blur = 0)
+                    </span>
+                  </div>
+
+                  <div id="custom-drop-shadow-options" class="hidden space-y-2.5 pt-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                        Couleur :
+                      </span>
+                      <button
+                        :for={
+                          {hex, title} <- [
+                            {"#ff0000", "Rouge vif"},
+                            {"#000000", "Noir"},
+                            {"#facc15", "Jaune"},
+                            {"#2563eb", "Bleu"},
+                            {"#ec4899", "Rose"},
+                            {"#16a34a", "Vert"},
+                            {"#8c50fc", "Violet"}
+                          ]
+                        }
+                        type="button"
+                        data-drop-swatch={hex}
+                        title={title}
+                        aria-label={"Ombre #{title}"}
+                        class="size-6 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
+                        style={"background-color: #{hex};"}
+                      />
+                      <input
+                        id="custom-drop-shadow-color"
+                        type="color"
+                        value="#ff0000"
+                        aria-label="Couleur personnalisée de l'ombre"
+                        class="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                      />
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-1">
+                        <span class="mr-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                          Direction :
+                        </span>
+                        <button
+                          :for={
+                            {dir, label} <- [
+                              {"ne", "↗"},
+                              {"se", "↘"},
+                              {"sw", "↙"},
+                              {"nw", "↖"}
+                            ]
+                          }
+                          type="button"
+                          data-drop-dir={dir}
+                          class="flex size-7 items-center justify-center rounded-lg border text-xs font-bold transition"
+                        >
+                          {label}
+                        </button>
+                      </div>
+
+                      <div class="flex items-center gap-2">
+                        <label
+                          for="custom-drop-distance"
+                          class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                        >
+                          Décalage
+                        </label>
+                        <input
+                          id="custom-drop-distance"
+                          type="range"
+                          min="6"
+                          max="36"
+                          step="2"
+                          value="22"
+                          class="h-2 w-24 cursor-pointer accent-rose-600"
+                        />
+                        <span
+                          id="custom-drop-distance-label"
+                          class="font-mono text-[10px] font-bold tabular-nums text-zinc-500"
+                        >
+                          22 px
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -205,11 +346,16 @@ defmodule StickerShopWeb.CustomStickerEditor do
               </div>
             </div>
 
-            <!-- 2. Textes courbés & Style -->
+            <!-- 2. Textes courbés & Style (Futura Black / Jost 900) -->
             <div class="space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-              <span class="block text-xs font-bold uppercase tracking-wider text-zinc-500">
-                2. Textes courbés
-              </span>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  2. Textes courbés (Futura Black)
+                </span>
+                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  Espacement Canva 330 par défaut
+                </span>
+              </div>
 
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -245,25 +391,54 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-3">
-                <span class="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
-                  Taille du texte :
-                </span>
-                <input
-                  id="custom-font-size"
-                  type="range"
-                  min="44"
-                  max="96"
-                  step="2"
-                  value="74"
-                  class="h-2 max-w-[180px] flex-1 cursor-pointer accent-zinc-900 dark:accent-white"
-                />
-                <span
-                  id="custom-font-size-label"
-                  class="font-mono text-[11px] font-bold tabular-nums text-zinc-500"
-                >
-                  74 px
-                </span>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div class="flex items-center gap-2.5">
+                  <label
+                    for="custom-font-size"
+                    class="shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                  >
+                    Taille :
+                  </label>
+                  <input
+                    id="custom-font-size"
+                    type="range"
+                    min="40"
+                    max="92"
+                    step="2"
+                    value="76"
+                    class="h-2 flex-1 cursor-pointer accent-zinc-900 dark:accent-white"
+                  />
+                  <span
+                    id="custom-font-size-label"
+                    class="w-11 text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
+                  >
+                    76 px
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-2.5">
+                  <label
+                    for="custom-letter-spacing"
+                    class="shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                  >
+                    Espacement :
+                  </label>
+                  <input
+                    id="custom-letter-spacing"
+                    type="range"
+                    min="0"
+                    max="500"
+                    step="10"
+                    value="330"
+                    class="h-2 flex-1 cursor-pointer accent-zinc-900 dark:accent-white"
+                  />
+                  <span
+                    id="custom-letter-spacing-label"
+                    class="w-9 text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
+                  >
+                    330
+                  </span>
+                </div>
               </div>
 
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -387,7 +562,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
           </h2>
         </div>
         <span class="text-[11px] text-zinc-500">
-          Visibles uniquement sur cet appareil · Clique pour recommander une taille
+          Clique pour recommander, partager par lien ou proposer à la boutique
         </span>
       </div>
 
@@ -413,9 +588,20 @@ defmodule StickerShopWeb.CustomStickerEditor do
             ]}
           >
             <div class="vinyl-studio-bg relative flex aspect-square w-full items-center justify-center p-2">
-              <span class="absolute left-1.5 top-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                Perso
-              </span>
+              <%= cond do %>
+                <% cs.publish_status == "pending" -> %>
+                  <span class="absolute left-1.5 top-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                    En attente
+                  </span>
+                <% cs.publish_status == "approved" -> %>
+                  <span class="absolute left-1.5 top-1.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                    Publié ✓
+                  </span>
+                <% true -> %>
+                  <span class="absolute left-1.5 top-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                    Perso
+                  </span>
+              <% end %>
               <span
                 :if={total_qty > 0}
                 class="absolute right-1.5 top-1.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white"

@@ -595,4 +595,63 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     view |> element("#delete-promo-#{code_promo.id}") |> render_click()
     assert is_nil(Promotions.get_promotion(code_promo.id))
   end
+
+  test "approves and rejects custom sticker publication requests in catalog tab", %{conn: conn} do
+    alias StickerShop.Catalog.ImageOptimizer
+    alias StickerShop.CustomStickers
+
+    png_uri = "data:image/png;base64," <> Base.encode64(@valid_png_binary)
+
+    {:ok, %{custom_sticker: custom1, sticker: sticker1}} =
+      CustomStickers.create_custom_sticker(%{
+        "top_text" => "COMMUNAUTE",
+        "image_data_url" => png_uri
+      })
+
+    {:ok, %{custom_sticker: custom2, sticker: sticker2}} =
+      CustomStickers.create_custom_sticker(%{
+        "top_text" => "A REFUSER",
+        "image_data_url" => png_uri
+      })
+
+    on_exit(fn ->
+      ImageOptimizer.remove_uploaded_sticker(custom1.source_image_path)
+      ImageOptimizer.remove_uploaded_sticker(custom1.rendered_image_path)
+      ImageOptimizer.remove_uploaded_sticker(custom2.source_image_path)
+      ImageOptimizer.remove_uploaded_sticker(custom2.rendered_image_path)
+    end)
+
+    {:ok, _} = CustomStickers.request_publication(custom1.public_token, "bicus")
+    {:ok, _} = CustomStickers.request_publication(custom2.public_token, "general")
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin?tab=stickers")
+
+    assert has_element?(view, "#tab-pending-custom-badge", "2")
+    assert has_element?(view, "#pending-custom-submissions")
+    assert has_element?(view, "#pending-custom-form-#{custom1.id}")
+    assert has_element?(view, "#pending-custom-form-#{custom2.id}")
+
+    # Approuve custom1 dans Bicus avec nouveau nom
+    view
+    |> form("#pending-custom-form-#{custom1.id}", %{
+      "name" => "Badge Bicus Communauté",
+      "category" => "bicus"
+    })
+    |> render_submit()
+
+    refute has_element?(view, "#pending-custom-form-#{custom1.id}")
+    updated1 = Catalog.get_sticker!(sticker1.id)
+    assert updated1.custom == false
+    assert updated1.active == true
+    assert updated1.category == "bicus"
+    assert updated1.name == "Badge Bicus Communauté"
+
+    # Refuse custom2
+    view |> element("#reject-custom-#{custom2.id}") |> render_click()
+    refute has_element?(view, "#pending-custom-submissions")
+    refute has_element?(view, "#tab-pending-custom-badge")
+    assert Catalog.get_sticker!(sticker2.id).custom == true
+    assert CustomStickers.get_by_token(custom2.public_token).publish_status == "rejected"
+  end
 end

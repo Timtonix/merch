@@ -649,5 +649,29 @@ defmodule StickerShopWeb.ShopLiveTest do
     {:ok, fresh_view, _html} = live(conn, ~p"/")
     render_hook(fresh_view, "restore_custom_stickers", %{"tokens" => [token]})
     assert has_element?(fresh_view, "#custom-creation-tile-#{custom.sticker_id}")
+
+    # Demande de publication à l'admin depuis la modale du sticker perso
+    fresh_view |> element("#custom-creation-tile-#{custom.sticker_id}") |> render_click()
+    assert has_element?(fresh_view, "#custom-share-publish-box")
+    assert has_element?(fresh_view, "#copy-custom-share-link")
+
+    fresh_view
+    |> form("#request-publish-form", %{"category" => "general"})
+    |> render_submit()
+
+    assert has_element?(fresh_view, "#custom-publish-pending-badge")
+    assert StickerShop.CustomStickers.get_by_token(token).publish_status == "pending"
+
+    # Lien de partage direct /s/:token ouvre directement la modale pour commander le sticker partagé
+    {:ok, shared_view, _html} = live(conn, ~p"/s/#{token}")
+    assert has_element?(shared_view, "#sticker-order-modal")
+    assert has_element?(shared_view, "#custom-share-publish-box")
+    shared_view |> element("#modal-quick-add-btn") |> render_click()
+    assert has_element?(shared_view, "#cart-count", "1")
+  end
+
+  test "unknown shared custom token redirects safely to home", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/", flash: %{"error" => _}}}} =
+             live(conn, ~p"/s/unknown-token-123456")
   end
 end

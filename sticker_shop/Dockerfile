@@ -98,6 +98,11 @@ ENV MIX_ENV="prod"
 # Only copy the final release from the build stage
 COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/sticker_shop ./
 
+# Register bundled display fonts with fontconfig for rsvg-convert & libvips
+RUN mkdir -p /usr/local/share/fonts/sticker_shop \
+  && cp /app/lib/sticker_shop-*/priv/static/fonts/*.ttf /usr/local/share/fonts/sticker_shop/ 2>/dev/null || true \
+  && fc-cache -f
+
 # Prepare persistent /app/uploads directory and link priv/static/uploads to it
 RUN mkdir -p /app/uploads/stickers /app/priv/static \
   && for dir in /app/lib/sticker_shop-*/priv/static; do \

@@ -1,16 +1,29 @@
 import { removeBackground } from "@imgly/background-removal";
+import heic2any from "heic2any";
+
+const convertHeic = heic2any?.default || heic2any;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
+const FONT_FAMILY =
+  "StickerFuturaBlack, Jost* Black, Jost*, Jost, Futura, DejaVu Sans, sans-serif";
 const RAINBOW_PALETTE = [
-  "#ef4444",
-  "#f97316",
-  "#facc15",
-  "#22c55e",
-  "#06b6d4",
-  "#3b82f6",
-  "#a855f7",
+  "#fc3030",
+  "#fc741c",
+  "#fcdc58",
+  "#00bc60",
+  "#38b4fc",
+  "#0048ac",
+  "#fc64c4",
+  "#8c50fc",
 ];
+
+const DROP_DIRECTIONS = {
+  ne: [1, -1],
+  se: [1, 1],
+  sw: [-1, 1],
+  nw: [-1, -1],
+};
 
 const TOKEN_STORAGE_KEY = "sticker_shop:my_custom_tokens";
 
@@ -32,48 +45,175 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 
-function fileToScaledDataUrl(file, maxDim = 1200) {
+function isHeicFile(file) {
+  if (!file) return false;
+  const type = (file.type || "").toLowerCase();
+  const name = (file.name || "").toLowerCase();
+  return (
+    type === "image/heic" ||
+    type === "image/heif" ||
+    type === "image/heic-sequence" ||
+    type === "image/heif-sequence" ||
+    /\.(heic|heif)$/i.test(name)
+  );
+}
+
+function isSupportedImageFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|heic|heif)$/i.test(file.name || "");
+}
+
+function loadImageElement(src) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Impossible de lire le fichier."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Fichier image invalide."));
-      img.onload = () => {
-        const natW = img.naturalWidth || img.width;
-        const natH = img.naturalHeight || img.height;
-        if (!natW || !natH) {
-          reject(new Error("Dimensions d'image nulles."));
-          return;
-        }
-
-        const scale = Math.min(1, maxDim / Math.max(natW, natH));
-        const w = Math.max(1, Math.round(natW * scale));
-        const h = Math.max(1, Math.round(natH * scale));
-
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Canvas non supporté."));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-
-        const isPngOrWebp =
-          file.type === "image/png" ||
-          file.type === "image/webp" ||
-          file.type === "image/svg+xml";
-
-        const outMime = isPngOrWebp ? "image/png" : "image/jpeg";
-        const quality = isPngOrWebp ? undefined : 0.92;
-        resolve(canvas.toDataURL(outMime, quality));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    const img = new Image();
+    img.onerror = () => reject(new Error("Fichier image invalide."));
+    img.onload = () => resolve(img);
+    img.src = src;
   });
+}
+
+async function fileToScaledDataUrl(file, maxDim = 1600) {
+  let blob = file;
+  let mime = (file.type || "").toLowerCase();
+
+  if (isHeicFile(file)) {
+    const converted = await convertHeic({
+      blob: file,
+      toType: "image/jpeg",
+      quality: 0.94,
+    });
+    blob = Array.isArray(converted) ? converted[0] : converted;
+    mime = "image/jpeg";
+  }
+
+  let dataUrl = await blobToDataUrl(blob);
+  let img;
+  try {
+    img = await loadImageElement(dataUrl);
+  } catch (_decodeErr) {
+    // Fallback if a HEIC file was uploaded with an empty/wrong MIME or extension
+    if (!isHeicFile(file) && typeof convertHeic === "function") {
+      try {
+        const converted = await convertHeic({
+          blob: file,
+          toType: "image/jpeg",
+          quality: 0.94,
+        });
+        const convBlob = Array.isArray(converted) ? converted[0] : converted;
+        dataUrl = await blobToDataUrl(convBlob);
+        mime = "image/jpeg";
+        img = await loadImageElement(dataUrl);
+      } catch (_heicErr) {
+        throw new Error("Impossible de décoder cette image (PNG, JPG, WebP ou HEIC requis).");
+      }
+    } else {
+      throw new Error("Impossible de décoder cette image HEIC/JPEG/PNG/WebP.");
+    }
+  }
+
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) {
+    throw new Error("Dimensions d'image nulles.");
+  }
+
+  const scale = Math.min(1, maxDim / Math.max(natW, natH));
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Canvas non supporté.");
+  }
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const isPngOrWebp =
+    mime === "image/png" ||
+    mime === "image/webp" ||
+    mime === "image/svg+xml" ||
+    /\.png$/i.test(file.name || "");
+
+  const outMime = isPngOrWebp ? "image/png" : "image/jpeg";
+  const quality = isPngOrWebp ? undefined : 0.93;
+  return canvas.toDataURL(outMime, quality);
+}
+
+/**
+ * Strips semi-transparent shadow halos ("ombres bizarres") and stray alpha specks
+ * left around cutout subjects by WASM segmentation.
+ */
+async function cleanCutoutAlpha(rawDataUrl, threshold = 130) {
+  const img = await loadImageElement(rawDataUrl);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return rawDataUrl;
+
+  ctx.drawImage(img, 0, 0, w, h);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const data = imageData.data;
+
+  const t = clamp(threshold, 40, 220);
+  const low = Math.max(0, t - 28);
+  const high = Math.min(255, t + 28);
+  const span = Math.max(1, high - low);
+
+  const alphas = new Uint8ClampedArray(w * h);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const a = data[i + 3];
+    if (a <= low) {
+      alphas[p] = 0;
+    } else if (a >= high) {
+      alphas[p] = 255;
+    } else {
+      const k = (a - low) / span;
+      // Smoothstep curve for crisp anti-aliased edges without gray shadow clouds
+      alphas[p] = Math.round((k * k * (3 - 2 * k)) * 255);
+    }
+  }
+
+  // 3x3 speck cleanup: zero isolated low-density border halo pixels
+  const cleaned = new Uint8ClampedArray(alphas);
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const p = row + x;
+      if (alphas[p] > 0 && alphas[p] < 245) {
+        const neighborSum =
+          alphas[p - w - 1] +
+          alphas[p - w] +
+          alphas[p - w + 1] +
+          alphas[p - 1] +
+          alphas[p + 1] +
+          alphas[p + w - 1] +
+          alphas[p + w] +
+          alphas[p + w + 1];
+        if (neighborSum < 48 * 8) {
+          cleaned[p] = 0;
+        }
+      }
+    }
+  }
+
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const a = cleaned[p];
+    data[i + 3] = a;
+    if (a === 0) {
+      data[i] = 0;
+      data[i + 1] = 0;
+      data[i + 2] = 0;
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL("image/png");
 }
 
 function blobToDataUrl(blob) {
@@ -137,15 +277,24 @@ export const CustomStickerEditor = {
       textStyle: "white_red_outline",
       bgRemoved: false,
       innerBgColor: "#ffffff",
-      fontSize: 74,
+      bwFilter: false,
+      dropShadowEnabled: false,
+      dropShadowColor: "#ff0000",
+      dropDir: "ne",
+      dropDistance: 22,
+      cutoutCleanup: 130,
+      fontSize: 76,
+      letterSpacing: 330,
       zoom: 1.0,
       offsetX: 0,
       offsetY: 0,
       originalDataUrl: null,
+      rawCutoutDataUrl: null,
       cutoutDataUrl: null,
       format: "standard_6x6",
       quantity: 1,
       busyBgRemoval: false,
+      busyUpload: false,
       submitting: false,
     };
 
@@ -158,10 +307,21 @@ export const CustomStickerEditor = {
     this.bottomInput = this.el.querySelector("#custom-bottom-text");
     this.fontSizeInput = this.el.querySelector("#custom-font-size");
     this.fontSizeLabel = this.el.querySelector("#custom-font-size-label");
+    this.letterSpacingInput = this.el.querySelector("#custom-letter-spacing");
+    this.letterSpacingLabel = this.el.querySelector("#custom-letter-spacing-label");
     this.zoomRange = this.el.querySelector("#custom-zoom-range");
     this.zoomLabel = this.el.querySelector("#custom-zoom-label");
     this.removeBgBtn = this.el.querySelector("#custom-remove-bg-btn");
     this.restoreBgBtn = this.el.querySelector("#custom-restore-bg-btn");
+    this.bwToggleBtn = this.el.querySelector("#custom-bw-toggle");
+    this.cutoutControls = this.el.querySelector("#custom-cutout-controls");
+    this.cutoutCleanupInput = this.el.querySelector("#custom-cutout-cleanup");
+    this.cutoutCleanupLabel = this.el.querySelector("#custom-cutout-cleanup-label");
+    this.dropShadowToggleBtn = this.el.querySelector("#custom-drop-shadow-toggle");
+    this.dropShadowOptions = this.el.querySelector("#custom-drop-shadow-options");
+    this.dropShadowColorPicker = this.el.querySelector("#custom-drop-shadow-color");
+    this.dropDistanceInput = this.el.querySelector("#custom-drop-distance");
+    this.dropDistanceLabel = this.el.querySelector("#custom-drop-distance-label");
     this.bgProgressWrap = this.el.querySelector("#custom-bg-progress");
     this.bgProgressBar = this.el.querySelector("#custom-bg-progress-bar");
     this.bgProgressText = this.el.querySelector("#custom-bg-progress-text");
@@ -186,6 +346,15 @@ export const CustomStickerEditor = {
     }
   },
 
+  computeDropOffsets() {
+    const [dxDir, dyDir] = DROP_DIRECTIONS[this.state.dropDir] || DROP_DIRECTIONS.ne;
+    const dist = clamp(this.state.dropDistance, 6, 36);
+    return {
+      dx: Math.round(dxDir * dist * 0.85),
+      dy: Math.round(dyDir * dist * 0.55),
+    };
+  },
+
   buildSvgDom() {
     if (!this.stage) return;
     this.stage.innerHTML = "";
@@ -201,9 +370,19 @@ export const CustomStickerEditor = {
     const clipCircle = document.createElementNS(SVG_NS, "circle");
     clipCircle.setAttribute("cx", "500");
     clipCircle.setAttribute("cy", "500");
-    clipCircle.setAttribute("r", "356");
+    clipCircle.setAttribute("r", "390");
     clip.appendChild(clipCircle);
     defs.appendChild(clip);
+
+    this.subjectFilterEl = document.createElementNS(SVG_NS, "filter");
+    this.subjectFilterEl.setAttribute("id", "preview-subject-fx");
+    this.subjectFilterEl.setAttribute("filterUnits", "userSpaceOnUse");
+    this.subjectFilterEl.setAttribute("x", "80");
+    this.subjectFilterEl.setAttribute("y", "80");
+    this.subjectFilterEl.setAttribute("width", "840");
+    this.subjectFilterEl.setAttribute("height", "840");
+    this.subjectFilterEl.setAttribute("color-interpolation-filters", "sRGB");
+    defs.appendChild(this.subjectFilterEl);
 
     this.topArcPath = document.createElementNS(SVG_NS, "path");
     this.topArcPath.setAttribute("id", "preview-top-text-arc");
@@ -218,27 +397,29 @@ export const CustomStickerEditor = {
     const outerCircle = document.createElementNS(SVG_NS, "circle");
     outerCircle.setAttribute("cx", "500");
     outerCircle.setAttribute("cy", "500");
-    outerCircle.setAttribute("r", "492");
+    outerCircle.setAttribute("r", "499");
     outerCircle.setAttribute("fill", "#000000");
     svg.appendChild(outerCircle);
 
     this.innerBgCircle = document.createElementNS(SVG_NS, "circle");
     this.innerBgCircle.setAttribute("cx", "500");
     this.innerBgCircle.setAttribute("cy", "500");
-    this.innerBgCircle.setAttribute("r", "356");
+    this.innerBgCircle.setAttribute("r", "390");
     this.innerBgCircle.setAttribute("fill", "#ffffff");
     svg.appendChild(this.innerBgCircle);
 
     const clipGroup = document.createElementNS(SVG_NS, "g");
     clipGroup.setAttribute("clip-path", "url(#preview-inner-circle-clip)");
 
+    this.fxGroup = document.createElementNS(SVG_NS, "g");
     this.imageEl = document.createElementNS(SVG_NS, "image");
-    this.imageEl.setAttribute("x", "144");
-    this.imageEl.setAttribute("y", "144");
-    this.imageEl.setAttribute("width", "712");
-    this.imageEl.setAttribute("height", "712");
+    this.imageEl.setAttribute("x", "110");
+    this.imageEl.setAttribute("y", "110");
+    this.imageEl.setAttribute("width", "780");
+    this.imageEl.setAttribute("height", "780");
     this.imageEl.setAttribute("visibility", "hidden");
-    clipGroup.appendChild(this.imageEl);
+    this.fxGroup.appendChild(this.imageEl);
+    clipGroup.appendChild(this.fxGroup);
 
     this.placeholderGroup = document.createElementNS(SVG_NS, "g");
     const phText1 = document.createElementNS(SVG_NS, "text");
@@ -256,10 +437,10 @@ export const CustomStickerEditor = {
     phText2.setAttribute("y", "535");
     phText2.setAttribute("text-anchor", "middle");
     phText2.setAttribute("fill", "#a1a1aa");
-    phText2.setAttribute("font-size", "26");
+    phText2.setAttribute("font-size", "25");
     phText2.setAttribute("font-weight", "500");
     phText2.setAttribute("font-family", "DejaVu Sans, Arial, sans-serif");
-    phText2.textContent = "PNG, JPG ou WebP · drag & zoom";
+    phText2.textContent = "PNG, JPG, WebP ou HEIC · drag & zoom";
 
     this.placeholderGroup.appendChild(phText1);
     this.placeholderGroup.appendChild(phText2);
@@ -270,16 +451,77 @@ export const CustomStickerEditor = {
     const innerRim = document.createElementNS(SVG_NS, "circle");
     innerRim.setAttribute("cx", "500");
     innerRim.setAttribute("cy", "500");
-    innerRim.setAttribute("r", "356");
+    innerRim.setAttribute("r", "390");
     innerRim.setAttribute("fill", "none");
     innerRim.setAttribute("stroke", "#000000");
-    innerRim.setAttribute("stroke-width", "6");
+    innerRim.setAttribute("stroke-width", "5");
     svg.appendChild(innerRim);
 
     this.textLayer = document.createElementNS(SVG_NS, "g");
     svg.appendChild(this.textLayer);
 
     this.stage.appendChild(svg);
+  },
+
+  updateSubjectFilter() {
+    if (!this.subjectFilterEl || !this.fxGroup) return;
+    const s = this.state;
+    const applyDrop = s.dropShadowEnabled && s.bgRemoved;
+    const applyBw = s.bwFilter;
+
+    this.subjectFilterEl.innerHTML = "";
+
+    if (!applyDrop && !applyBw) {
+      this.fxGroup.removeAttribute("filter");
+      return;
+    }
+
+    let sourceForMerge = "SourceGraphic";
+
+    if (applyBw) {
+      const bw = document.createElementNS(SVG_NS, "feColorMatrix");
+      bw.setAttribute("in", "SourceGraphic");
+      bw.setAttribute("type", "saturate");
+      bw.setAttribute("values", "0");
+      bw.setAttribute("result", "bwImg");
+      this.subjectFilterEl.appendChild(bw);
+      sourceForMerge = "bwImg";
+    }
+
+    if (applyDrop) {
+      const { dx, dy } = this.computeDropOffsets();
+      const flood = document.createElementNS(SVG_NS, "feFlood");
+      flood.setAttribute("flood-color", s.dropShadowColor);
+      flood.setAttribute("flood-opacity", "1");
+      flood.setAttribute("result", "shadowColor");
+
+      const comp = document.createElementNS(SVG_NS, "feComposite");
+      comp.setAttribute("in", "shadowColor");
+      comp.setAttribute("in2", "SourceAlpha");
+      comp.setAttribute("operator", "in");
+      comp.setAttribute("result", "silhouette");
+
+      const offset = document.createElementNS(SVG_NS, "feOffset");
+      offset.setAttribute("in", "silhouette");
+      offset.setAttribute("dx", String(dx));
+      offset.setAttribute("dy", String(dy));
+      offset.setAttribute("result", "offsetShadow");
+
+      const merge = document.createElementNS(SVG_NS, "feMerge");
+      const n1 = document.createElementNS(SVG_NS, "feMergeNode");
+      n1.setAttribute("in", "offsetShadow");
+      const n2 = document.createElementNS(SVG_NS, "feMergeNode");
+      n2.setAttribute("in", sourceForMerge);
+      merge.appendChild(n1);
+      merge.appendChild(n2);
+
+      this.subjectFilterEl.appendChild(flood);
+      this.subjectFilterEl.appendChild(comp);
+      this.subjectFilterEl.appendChild(offset);
+      this.subjectFilterEl.appendChild(merge);
+    }
+
+    this.fxGroup.setAttribute("filter", "url(#preview-subject-fx)");
   },
 
   renderSvg() {
@@ -289,6 +531,7 @@ export const CustomStickerEditor = {
     const activeDataUrl = s.bgRemoved && s.cutoutDataUrl ? s.cutoutDataUrl : s.originalDataUrl;
     const innerFill = s.bgRemoved ? s.innerBgColor : "#ffffff";
     this.innerBgCircle.setAttribute("fill", innerFill);
+    this.updateSubjectFilter();
 
     if (activeDataUrl) {
       this.imageEl.setAttribute("href", activeDataUrl);
@@ -306,8 +549,8 @@ export const CustomStickerEditor = {
     }
 
     const capHalf = Math.round(s.fontSize * 0.35);
-    const rTop = 424 - capHalf;
-    const rBottom = 424 + capHalf;
+    const rTop = 445 - capHalf;
+    const rBottom = 445 + capHalf;
 
     this.topArcPath.setAttribute("d", `M ${500 - rTop},500 A ${rTop},${rTop} 0 1,1 ${500 + rTop},500`);
     this.bottomArcPath.setAttribute(
@@ -315,20 +558,27 @@ export const CustomStickerEditor = {
       `M ${500 - rBottom},500 A ${rBottom},${rBottom} 0 1,0 ${500 + rBottom},500`
     );
 
+    const lsUnits = (s.fontSize * (s.letterSpacing / 1000.0)).toFixed(2);
     this.textLayer.innerHTML = "";
-    this.appendArcText("preview-top-text-arc", s.topText.trim(), s.textStyle, s.fontSize);
-    this.appendArcText("preview-bottom-text-arc", s.bottomText.trim(), s.textStyle, s.fontSize);
+    this.appendArcText("preview-top-text-arc", s.topText.trim(), s.textStyle, s.fontSize, lsUnits);
+    this.appendArcText(
+      "preview-bottom-text-arc",
+      s.bottomText.trim(),
+      s.textStyle,
+      s.fontSize,
+      lsUnits
+    );
   },
 
-  appendArcText(arcId, text, style, fontSize) {
+  appendArcText(arcId, text, style, fontSize, lsUnits) {
     if (!text) return;
 
     const createBaseText = () => {
       const t = document.createElementNS(SVG_NS, "text");
-      t.setAttribute("font-family", "DejaVu Sans, Arial, Helvetica, sans-serif");
-      t.setAttribute("font-weight", "800");
+      t.setAttribute("font-family", FONT_FAMILY);
+      t.setAttribute("font-weight", "900");
       t.setAttribute("font-size", String(fontSize));
-      t.setAttribute("letter-spacing", "3");
+      t.setAttribute("letter-spacing", lsUnits);
       t.setAttribute("text-anchor", "middle");
       return t;
     };
@@ -392,16 +642,23 @@ export const CustomStickerEditor = {
     const hasPhoto = Boolean(s.originalDataUrl);
 
     if (this.fontSizeLabel) this.fontSizeLabel.textContent = `${s.fontSize} px`;
+    if (this.letterSpacingLabel) this.letterSpacingLabel.textContent = `${s.letterSpacing}`;
     if (this.zoomRange) this.zoomRange.value = s.zoom.toFixed(2);
     if (this.zoomLabel) this.zoomLabel.textContent = `${Math.round(s.zoom * 100)}%`;
+    if (this.cutoutCleanupLabel) this.cutoutCleanupLabel.textContent = String(s.cutoutCleanup);
+    if (this.dropDistanceLabel) this.dropDistanceLabel.textContent = `${s.dropDistance} px`;
     if (this.qtyValueEl) this.qtyValueEl.textContent = String(s.quantity);
 
     if (this.removeBgBtn) {
-      this.removeBgBtn.disabled = !hasPhoto || s.busyBgRemoval || s.submitting;
+      this.removeBgBtn.disabled = !hasPhoto || s.busyBgRemoval || s.busyUpload || s.submitting;
     }
 
     if (this.restoreBgBtn) {
       this.restoreBgBtn.classList.toggle("hidden", !s.bgRemoved);
+    }
+
+    if (this.cutoutControls) {
+      this.cutoutControls.classList.toggle("hidden", !s.bgRemoved);
     }
 
     if (this.bgColorSection) {
@@ -411,6 +668,52 @@ export const CustomStickerEditor = {
     if (this.bgColorPicker) {
       this.bgColorPicker.value = s.innerBgColor;
     }
+
+    if (this.bwToggleBtn) {
+      this.bwToggleBtn.disabled = !hasPhoto;
+      this.bwToggleBtn.setAttribute("aria-pressed", String(s.bwFilter));
+      this.bwToggleBtn.classList.toggle("border-zinc-900", s.bwFilter);
+      this.bwToggleBtn.classList.toggle("bg-zinc-900", s.bwFilter);
+      this.bwToggleBtn.classList.toggle("text-white", s.bwFilter);
+      this.bwToggleBtn.classList.toggle("border-zinc-200", !s.bwFilter);
+      this.bwToggleBtn.classList.toggle("bg-white", !s.bwFilter);
+      this.bwToggleBtn.classList.toggle("text-zinc-700", !s.bwFilter);
+    }
+
+    if (this.dropShadowToggleBtn) {
+      this.dropShadowToggleBtn.setAttribute("aria-pressed", String(s.dropShadowEnabled));
+      this.dropShadowToggleBtn.classList.toggle("border-rose-600", s.dropShadowEnabled);
+      this.dropShadowToggleBtn.classList.toggle("bg-rose-600", s.dropShadowEnabled);
+      this.dropShadowToggleBtn.classList.toggle("text-white", s.dropShadowEnabled);
+      this.dropShadowToggleBtn.classList.toggle("border-zinc-200", !s.dropShadowEnabled);
+      this.dropShadowToggleBtn.classList.toggle("bg-white", !s.dropShadowEnabled);
+      this.dropShadowToggleBtn.classList.toggle("text-zinc-700", !s.dropShadowEnabled);
+    }
+
+    if (this.dropShadowOptions) {
+      this.dropShadowOptions.classList.toggle("hidden", !(s.bgRemoved && s.dropShadowEnabled));
+    }
+
+    if (this.dropShadowColorPicker) {
+      this.dropShadowColorPicker.value = s.dropShadowColor;
+    }
+
+    this.el.querySelectorAll("button[data-drop-swatch]").forEach((btn) => {
+      const active = s.dropShadowColor.toLowerCase() === btn.dataset.dropSwatch.toLowerCase();
+      btn.classList.toggle("ring-2", active);
+      btn.classList.toggle("ring-zinc-900", active);
+      btn.classList.toggle("ring-offset-2", active);
+    });
+
+    this.el.querySelectorAll("button[data-drop-dir]").forEach((btn) => {
+      const active = s.dropDir === btn.dataset.dropDir;
+      btn.classList.toggle("border-zinc-900", active);
+      btn.classList.toggle("bg-zinc-900", active);
+      btn.classList.toggle("text-white", active);
+      btn.classList.toggle("border-zinc-200", !active);
+      btn.classList.toggle("bg-white", !active);
+      btn.classList.toggle("text-zinc-600", !active);
+    });
 
     this.el.querySelectorAll("button[data-bg-swatch]").forEach((btn) => {
       const active = s.innerBgColor.toLowerCase() === btn.dataset.bgSwatch.toLowerCase();
@@ -448,7 +751,7 @@ export const CustomStickerEditor = {
     if (this.addToCartBtn) {
       const unitCents = FORMAT_PRICES_CENTS[s.format] || 20;
       const totalCents = unitCents * s.quantity;
-      this.addToCartBtn.disabled = !hasPhoto || s.busyBgRemoval || s.submitting;
+      this.addToCartBtn.disabled = !hasPhoto || s.busyBgRemoval || s.busyUpload || s.submitting;
       const labelSpan = this.addToCartBtn.querySelector("[data-submit-label]");
       if (labelSpan) {
         labelSpan.textContent = s.submitting
@@ -470,24 +773,53 @@ export const CustomStickerEditor = {
   },
 
   async handleFileSelected(file) {
-    if (!file || !file.type.startsWith("image/")) {
-      this.showError("Choisis une image valide (PNG, JPG ou WebP).");
+    if (!isSupportedImageFile(file)) {
+      this.showError("Choisis une image valide (PNG, JPG, WebP ou HEIC).");
       return;
     }
 
     this.showError(null);
+    this.state.busyUpload = true;
+    this.syncUi();
+
+    if (isHeicFile(file) && this.bgProgressWrap && this.bgProgressBar && this.bgProgressText) {
+      this.bgProgressWrap.classList.remove("hidden");
+      this.bgProgressBar.style.width = "45%";
+      this.bgProgressText.textContent = "Conversion de la photo iPhone (HEIC)...";
+    }
+
     try {
-      const dataUrl = await fileToScaledDataUrl(file, 1200);
+      const dataUrl = await fileToScaledDataUrl(file, 1600);
       this.state.originalDataUrl = dataUrl;
+      this.state.rawCutoutDataUrl = null;
       this.state.cutoutDataUrl = null;
       this.state.bgRemoved = false;
+      this.state.dropShadowEnabled = false;
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
       this.state.offsetY = 0;
-      this.syncUi();
-      this.renderSvg();
     } catch (err) {
       this.showError(err.message || "Impossible de charger cette image.");
+    } finally {
+      this.state.busyUpload = false;
+      if (!this.state.busyBgRemoval && this.bgProgressWrap) {
+        this.bgProgressWrap.classList.add("hidden");
+      }
+      this.syncUi();
+      this.renderSvg();
+    }
+  },
+
+  async reapplyCutoutCleanup() {
+    if (!this.state.rawCutoutDataUrl) return;
+    try {
+      this.state.cutoutDataUrl = await cleanCutoutAlpha(
+        this.state.rawCutoutDataUrl,
+        this.state.cutoutCleanup
+      );
+      this.renderSvg();
+    } catch (_err) {
+      // Keep previous cutout on cleanup failure
     }
   },
 
@@ -507,16 +839,16 @@ export const CustomStickerEditor = {
     this.syncUi();
     if (this.bgProgressWrap) this.bgProgressWrap.classList.remove("hidden");
     if (this.bgProgressBar) this.bgProgressBar.style.width = "10%";
-    if (this.bgProgressText) this.bgProgressText.textContent = "Chargement du détourage IA...";
+    if (this.bgProgressText) this.bgProgressText.textContent = "Chargement du détourage IA HD...";
 
     try {
       const inputBlob = dataUrlToBlob(this.state.originalDataUrl);
       const outBlob = await removeBackground(inputBlob, {
-        model: "isnet_quint8",
+        model: "isnet_fp16",
         output: { format: "image/png" },
         progress: (key, current, total) => {
           if (total > 0 && this.bgProgressBar && this.bgProgressText) {
-            const pct = clamp(Math.round((current / total) * 100), 5, 98);
+            const pct = clamp(Math.round((current / total) * 100), 5, 96);
             this.bgProgressBar.style.width = `${pct}%`;
             const phase = key && key.includes("fetch") ? "Téléchargement modèle IA" : "Détourage du sujet";
             this.bgProgressText.textContent = `${phase} (${pct}%)...`;
@@ -524,7 +856,9 @@ export const CustomStickerEditor = {
         },
       });
 
-      this.state.cutoutDataUrl = await blobToDataUrl(outBlob);
+      const rawDataUrl = await blobToDataUrl(outBlob);
+      this.state.rawCutoutDataUrl = rawDataUrl;
+      this.state.cutoutDataUrl = await cleanCutoutAlpha(rawDataUrl, this.state.cutoutCleanup);
       this.state.bgRemoved = true;
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
@@ -547,11 +881,13 @@ export const CustomStickerEditor = {
       this.showError("Ajoute d'abord une photo avant de créer ton sticker !");
       return;
     }
-    if (s.submitting || s.busyBgRemoval) return;
+    if (s.submitting || s.busyBgRemoval || s.busyUpload) return;
 
     this.showError(null);
     s.submitting = true;
     this.syncUi();
+
+    const { dx, dy } = this.computeDropOffsets();
 
     this.pushEvent(
       "create_custom_sticker",
@@ -561,10 +897,16 @@ export const CustomStickerEditor = {
         text_style: s.textStyle,
         inner_bg_color: s.bgRemoved ? s.innerBgColor : "#ffffff",
         font_size: s.fontSize,
+        letter_spacing: s.letterSpacing,
         zoom: Number(s.zoom.toFixed(3)),
         offset_x: Number(s.offsetX.toFixed(2)),
         offset_y: Number(s.offsetY.toFixed(2)),
         bg_removed: s.bgRemoved,
+        bw_filter: s.bwFilter,
+        drop_shadow_enabled: s.bgRemoved && s.dropShadowEnabled,
+        drop_shadow_color: s.dropShadowColor,
+        drop_shadow_x: dx,
+        drop_shadow_y: dy,
         image_data_url: activeDataUrl,
         format: s.format,
         quantity: s.quantity,
@@ -614,7 +956,60 @@ export const CustomStickerEditor = {
     });
 
     on(this.fontSizeInput, "input", (e) => {
-      this.state.fontSize = clamp(parseInt(e.target.value, 10) || 74, 44, 96);
+      this.state.fontSize = clamp(parseInt(e.target.value, 10) || 76, 40, 92);
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    on(this.letterSpacingInput, "input", (e) => {
+      const parsed = parseInt(e.target.value, 10);
+      this.state.letterSpacing = clamp(Number.isNaN(parsed) ? 330 : parsed, 0, 500);
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    on(this.bwToggleBtn, "click", () => {
+      this.state.bwFilter = !this.state.bwFilter;
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    on(this.cutoutCleanupInput, "input", (e) => {
+      this.state.cutoutCleanup = clamp(parseInt(e.target.value, 10) || 130, 40, 220);
+      this.syncUi();
+      this.reapplyCutoutCleanup();
+    });
+
+    on(this.dropShadowToggleBtn, "click", () => {
+      this.state.dropShadowEnabled = !this.state.dropShadowEnabled;
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    on(this.dropShadowColorPicker, "input", (e) => {
+      this.state.dropShadowColor = e.target.value;
+      this.syncUi();
+      this.renderSvg();
+    });
+
+    this.el.querySelectorAll("button[data-drop-swatch]").forEach((btn) => {
+      on(btn, "click", () => {
+        this.state.dropShadowColor = btn.dataset.dropSwatch;
+        this.syncUi();
+        this.renderSvg();
+      });
+    });
+
+    this.el.querySelectorAll("button[data-drop-dir]").forEach((btn) => {
+      on(btn, "click", () => {
+        this.state.dropDir = btn.dataset.dropDir;
+        this.syncUi();
+        this.renderSvg();
+      });
+    });
+
+    on(this.dropDistanceInput, "input", (e) => {
+      this.state.dropDistance = clamp(parseInt(e.target.value, 10) || 22, 6, 36);
       this.syncUi();
       this.renderSvg();
     });
@@ -649,6 +1044,7 @@ export const CustomStickerEditor = {
 
     on(this.restoreBgBtn, "click", () => {
       this.state.bgRemoved = false;
+      this.state.dropShadowEnabled = false;
       this.syncUi();
       this.renderSvg();
     });

@@ -8,13 +8,14 @@ defmodule StickerShop.CustomStickers do
   import Ecto.Query, warn: false
   require Logger
 
+  alias StickerShop.Catalog
   alias StickerShop.Catalog.{ImageOptimizer, Sticker}
   alias StickerShop.CustomStickers.{CustomSticker, Renderer, SvgBuilder}
   alias StickerShop.Repo
 
   @custom_unit_price_cents 20
   @max_upload_bytes 8_000_000
-  @rendered_size_px 1800
+  @rendered_size_px 2000
 
   def custom_unit_price_cents, do: @custom_unit_price_cents
 
@@ -152,6 +153,140 @@ defmodule StickerShop.CustomStickers do
 
   def list_by_tokens(_), do: []
 
+  @doc """
+  Fetches a custom sticker by its shareable `public_token` with `:sticker` preloaded.
+  Returns `nil` when missing or invalid.
+  """
+  def get_by_token(token)
+      when is_binary(token) and byte_size(token) >= 8 and byte_size(token) <= 128 do
+    Repo.one(
+      from c in CustomSticker,
+        where: c.public_token == ^token,
+        preload: [:sticker]
+    )
+  end
+
+  def get_by_token(_), do: nil
+
+  @doc """
+  Fetches a custom sticker by its linked `sticker_id` with `:sticker` preloaded.
+  """
+  def get_by_sticker_id(sticker_id) when is_integer(sticker_id) do
+    Repo.one(
+      from c in CustomSticker,
+        where: c.sticker_id == ^sticker_id,
+        preload: [:sticker]
+    )
+  end
+
+  def get_by_sticker_id(_), do: nil
+
+  @doc """
+  Marks a custom sticker as proposed for publication into a shop category.
+  """
+  def request_publication(token, category_slug) do
+    with %CustomSticker{} = cs <- get_by_token(token) do
+      target_slug = resolve_valid_category_slug(category_slug)
+
+      cs
+      |> CustomSticker.publish_changeset(%{
+        publish_status: "pending",
+        requested_category: target_slug,
+        publish_requested_at: DateTime.utc_now(:second)
+      })
+      |> Repo.update()
+    else
+      nil -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Lists custom stickers waiting for admin approval to enter a public/shop category.
+  """
+  def list_pending_publications do
+    Repo.all(
+      from c in CustomSticker,
+        where: c.publish_status == "pending",
+        preload: [:sticker],
+        order_by: [asc: c.publish_requested_at, asc: c.id]
+    )
+  end
+
+  @doc """
+  Approves a custom sticker publication request, promoting its linked `Sticker` into
+  the regular catalog under the chosen category.
+  """
+  def approve_publication(custom_id, attrs \\ %{})
+
+  def approve_publication(custom_id, attrs) when is_integer(custom_id) and is_map(attrs) do
+    Repo.transaction(fn ->
+      cs = Repo.get(CustomSticker, custom_id) |> Repo.preload(:sticker)
+
+      if is_nil(cs) or is_nil(cs.sticker) do
+        Repo.rollback(:not_found)
+      end
+
+      raw_category =
+        Map.get(attrs, :category) || Map.get(attrs, "category") || cs.requested_category
+
+      category_slug = resolve_valid_category_slug(raw_category)
+
+      raw_name = Map.get(attrs, :name) || Map.get(attrs, "name") || cs.sticker.name
+
+      final_name =
+        case String.trim(to_string(raw_name)) do
+          "" -> cs.sticker.name
+          trimmed -> String.slice(trimmed, 0, 120)
+        end
+
+      with {:ok, updated_sticker} <-
+             cs.sticker
+             |> Sticker.changeset(%{
+               name: final_name,
+               category: category_slug,
+               custom: false,
+               active: true
+             })
+             |> Repo.update(),
+           {:ok, updated_cs} <-
+             cs
+             |> CustomSticker.publish_changeset(%{
+               publish_status: "approved",
+               requested_category: category_slug
+             })
+             |> Repo.update() do
+        %{updated_cs | sticker: updated_sticker}
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
+  def approve_publication(_, _), do: {:error, :invalid_id}
+
+  @doc """
+  Rejects a custom sticker publication request while keeping the sticker usable privately.
+  """
+  def reject_publication(custom_id) when is_integer(custom_id) do
+    case Repo.get(CustomSticker, custom_id) |> Repo.preload(:sticker) do
+      nil ->
+        {:error, :not_found}
+
+      cs ->
+        cs
+        |> CustomSticker.publish_changeset(%{publish_status: "rejected"})
+        |> Repo.update()
+    end
+  end
+
+  def reject_publication(_), do: {:error, :invalid_id}
+
+  defp resolve_valid_category_slug(slug) do
+    normalized = slug |> to_string() |> String.trim()
+    valid_slugs = Catalog.list_categories() |> Enum.map(& &1.slug)
+    if normalized in valid_slugs, do: normalized, else: "general"
+  end
+
   defp persist_custom_sticker(params, source_web_path, rendered_web_path) do
     top_text = fetch_str(params, :top_text)
     bottom_text = fetch_str(params, :bottom_text)
@@ -175,11 +310,17 @@ defmodule StickerShop.CustomStickers do
       bottom_text: bottom_text,
       text_style: fetch_param(params, :text_style) || "white_red_outline",
       inner_bg_color: fetch_param(params, :inner_bg_color) || "#ffffff",
-      font_size: fetch_param(params, :font_size) || 74,
+      font_size: fetch_param(params, :font_size) || 76,
+      letter_spacing: fetch_param(params, :letter_spacing) || 330,
       zoom: fetch_param(params, :zoom) || 1.0,
       offset_x: fetch_param(params, :offset_x) || 0.0,
       offset_y: fetch_param(params, :offset_y) || 0.0,
       bg_removed: fetch_param(params, :bg_removed) || false,
+      bw_filter: fetch_param(params, :bw_filter) || false,
+      drop_shadow_enabled: fetch_param(params, :drop_shadow_enabled) || false,
+      drop_shadow_color: fetch_param(params, :drop_shadow_color) || "#ff0000",
+      drop_shadow_x: fetch_param(params, :drop_shadow_x) || 18,
+      drop_shadow_y: fetch_param(params, :drop_shadow_y) || -12,
       source_image_path: source_web_path,
       rendered_image_path: rendered_web_path
     }
