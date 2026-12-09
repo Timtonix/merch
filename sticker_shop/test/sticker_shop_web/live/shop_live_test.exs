@@ -590,12 +590,24 @@ defmodule StickerShopWeb.ShopLiveTest do
 
     data_url = "data:image/png;base64," <> Base.encode64(png_bytes)
 
-    {:ok, view, _html} = live(conn, ~p"/creer")
+    {:ok, view, html} = live(conn, ~p"/creer")
 
     assert has_element?(view, "#nav-create-link")
     assert has_element?(view, "#custom-sticker-editor")
     assert has_element?(view, "#custom-svg-stage")
     assert has_element?(view, "#custom-remove-bg-btn")
+
+    # Vérifie la suppression de blanc+contour rouge, l'empilement Taille/Espacement et le nettoyage des textes inutiles
+    refute has_element?(view, "[data-text-style='white_red_outline']")
+    assert has_element?(view, "[data-text-style='white']")
+    assert has_element?(view, "[data-text-style='rainbow']")
+    assert has_element?(view, "#custom-text-sliders")
+    refute has_element?(view, "#custom-text-sliders.sm\\:grid-cols-2")
+    refute html =~ "Espacement Canva 330"
+    refute html =~ "Glisse la photo dans le cercle"
+    refute html =~ "Effet détouré décalé"
+
+    assert has_element?(view, ~s([data-custom-format="custom"]))
 
     render_hook(view, "create_custom_sticker", %{
       "top_text" => "PERSO HAUT",
@@ -673,5 +685,47 @@ defmodule StickerShopWeb.ShopLiveTest do
   test "unknown shared custom token redirects safely to home", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/", flash: %{"error" => _}}}} =
              live(conn, ~p"/s/unknown-token-123456")
+  end
+
+  test "orders a sticker with a custom proportional size and live price calculation", %{
+    conn: conn,
+    phoenix: phoenix
+  } do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    assert has_element?(view, "#sticker-#{phoenix.id}-format-custom")
+
+    view |> element("#sticker-#{phoenix.id}-format-custom") |> render_click()
+    assert has_element?(view, "#custom-size-panel-#{phoenix.id}")
+    assert has_element?(view, "#sticker-price-#{phoenix.id}", "0,30 €")
+    assert has_element?(view, "#sticker-dimensions-#{phoenix.id}", "8×8 cm")
+
+    # Passe à 12 cm (120 mm) -> 144 cm² -> 0,70 €
+    view
+    |> form("#custom-size-form-#{phoenix.id}", %{"size_mm" => "120"})
+    |> render_change()
+
+    assert has_element?(view, "#sticker-price-#{phoenix.id}", "0,70 €")
+    assert has_element?(view, "#sticker-dimensions-#{phoenix.id}", "12×12 cm")
+
+    view |> element("#modal-quick-add-btn") |> render_click()
+    assert has_element?(view, "#cart-count", "1")
+    assert has_element?(view, "#cart-total", "0,70 €")
+
+    # Valide la commande
+    view
+    |> form("#checkout-form",
+      checkout: %{first_name: "Léo", last_name: "Mesure", email: "leo@example.com"}
+    )
+    |> render_submit()
+
+    assert [order] = Orders.list_orders()
+    assert order.total_cents == 70
+    assert [item] = order.order_items
+    assert item.format == "custom_120mm"
+    assert item.width_mm == 120
+    assert item.height_mm == 120
+    assert item.unit_price_cents == 70
   end
 end

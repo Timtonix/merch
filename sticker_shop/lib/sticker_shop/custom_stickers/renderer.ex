@@ -40,6 +40,38 @@ defmodule StickerShop.CustomStickers.Renderer do
     end
   end
 
+  @doc """
+  Ensures Fontconfig knows about the bundled fonts in `priv/static/fonts` so both
+  in-process `libvips` (`Vix`) and external `rsvg-convert` can resolve `Jost* Black`.
+  Returns the `FONTCONFIG_FILE` path when bundled fonts exist, or `nil`.
+  """
+  def ensure_fontconfig! do
+    fonts_dir = Application.app_dir(:sticker_shop, "priv/static/fonts")
+
+    if File.dir?(fonts_dir) do
+      conf_path = Path.join(System.tmp_dir!(), "sticker_shop_fonts.conf")
+
+      conf = """
+      <?xml version="1.0"?>
+      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+      <fontconfig>
+        <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+        <dir>#{xml_escape(fonts_dir)}</dir>
+      </fontconfig>
+      """
+
+      File.write!(conf_path, conf)
+
+      if System.get_env("FONTCONFIG_FILE") in [nil, ""] do
+        System.put_env("FONTCONFIG_FILE", conf_path)
+      end
+
+      conf_path
+    else
+      nil
+    end
+  end
+
   defp render_with_rsvg(rsvg_bin, svg_binary, output_png_path, size_px) do
     tmp_svg =
       Path.join(
@@ -47,7 +79,11 @@ defmodule StickerShop.CustomStickers.Renderer do
         "custom_sticker_#{System.unique_integer([:positive])}.svg"
       )
 
-    {env_vars, tmp_fc} = fontconfig_env()
+    env_vars =
+      case ensure_fontconfig!() do
+        nil -> []
+        conf_path -> [{"FONTCONFIG_FILE", conf_path}]
+      end
 
     try do
       File.write!(tmp_svg, svg_binary)
@@ -80,33 +116,6 @@ defmodule StickerShop.CustomStickers.Renderer do
       end
     after
       _ = File.rm(tmp_svg)
-      if tmp_fc, do: _ = File.rm(tmp_fc)
-    end
-  end
-
-  defp fontconfig_env do
-    fonts_dir = Application.app_dir(:sticker_shop, "priv/static/fonts")
-
-    if File.dir?(fonts_dir) do
-      tmp_fc =
-        Path.join(
-          System.tmp_dir!(),
-          "sticker_fonts_#{System.unique_integer([:positive])}.conf"
-        )
-
-      conf = """
-      <?xml version="1.0"?>
-      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-      <fontconfig>
-        <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
-        <dir>#{xml_escape(fonts_dir)}</dir>
-      </fontconfig>
-      """
-
-      File.write!(tmp_fc, conf)
-      {[{"FONTCONFIG_FILE", tmp_fc}], tmp_fc}
-    else
-      {[], nil}
     end
   end
 

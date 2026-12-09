@@ -18,13 +18,12 @@ defmodule StickerShop.CustomStickersTest do
   end
 
   describe "SvgBuilder" do
-    test "builds round SVG with clipPath, curved top/bottom arcs, dual red/white outline and XML escaping" do
+    test "builds round SVG with polar glyph placement (no textPath), quoted Futura font, bold stroke and XML escaping" do
       svg =
         SvgBuilder.build(
           %{
             top_text: "A&B <Lutte>",
             bottom_text: "En bas",
-            text_style: "white_red_outline",
             inner_bg_color: "#ec4899",
             bg_removed: false,
             zoom: 1.5,
@@ -38,21 +37,26 @@ defmodule StickerShop.CustomStickersTest do
       assert svg =~ ~s(width="2000" height="2000")
       assert svg =~ ~s(<circle cx="500" cy="500" r="499" fill="#000000" />)
       assert svg =~ ~s(<clipPath id="inner-circle-clip">)
-      assert svg =~ "StickerFuturaBlack"
-      assert svg =~ ~s(letter-spacing="25.08")
-      assert svg =~ "0 1,1"
-      assert svg =~ "0 1,0"
+
+      # librsvg does not support <textPath>; curved glyphs must be placed via transform="rotate(...)"
+      refute svg =~ "<textPath"
+      assert svg =~ ~s(transform="rotate()
+      assert svg =~ ~s('Jost* Black', 'Jost*')
+      assert svg =~ ~s(font-weight="900")
+      # Default text_style is white (no red outline option anymore) + bold reinforcement stroke
+      assert svg =~ ~s(fill="#ffffff" stroke="#ffffff")
+      refute svg =~ ~s(stroke="#dc2626")
       # Not bg_removed -> inner circle stays #ffffff and image fills edge-to-edge (slice)
       assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#ffffff" />)
       assert svg =~ ~s(preserveAspectRatio="xMidYMid slice")
-      # XML escaped user text + dual red stroke / white fill layers
-      assert svg =~ "A&amp;B &lt;Lutte&gt;"
-      assert svg =~ ~s(stroke="#dc2626")
-      assert svg =~ ~s(fill="#ffffff")
+      # XML escaped user characters
+      assert svg =~ ">&amp;<"
+      assert svg =~ ">&lt;<"
+      assert svg =~ ">&gt;<"
       refute svg =~ "<Lutte>"
     end
 
-    test "renders 8-color rainbow letter-by-letter tspans and custom background when bg_removed is true" do
+    test "renders 8-color rainbow per-glyph text and custom background when bg_removed is true" do
       svg =
         SvgBuilder.build(
           %{
@@ -67,12 +71,26 @@ defmodule StickerShop.CustomStickersTest do
 
       assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#2563eb" />)
       assert svg =~ ~s(preserveAspectRatio="xMidYMid meet")
-      assert svg =~ ~s(<tspan fill="#fc3030">A</tspan>)
-      assert svg =~ ~s(<tspan fill="#fc741c">B</tspan>)
-      assert svg =~ ~s(<tspan fill="#fcdc58">C</tspan>)
-      # Space doesn't advance rainbow index, so D gets 4th color (#00bc60)
-      assert svg =~ "<tspan> </tspan>"
-      assert svg =~ ~s(<tspan fill="#00bc60">D</tspan>)
+      assert svg =~ ~s(fill="#fc3030" stroke="#fc3030")
+      assert svg =~ ~s(fill="#fc741c" stroke="#fc741c")
+      assert svg =~ ~s(fill="#fcdc58" stroke="#fcdc58")
+      # Space does not advance rainbow index, so D gets 4th color (#00bc60)
+      assert svg =~ ~s(fill="#00bc60" stroke="#00bc60")
+    end
+
+    test "CustomSticker schema only allows white and rainbow text styles" do
+      assert CustomSticker.text_styles() == ["white", "rainbow"]
+
+      cs =
+        CustomSticker.changeset(%CustomSticker{}, %{
+          public_token: "tok_12345678",
+          source_image_path: "/a.png",
+          rendered_image_path: "/b.png",
+          text_style: "white_red_outline"
+        })
+
+      refute cs.valid?
+      assert errors_on(cs).text_style != []
     end
 
     test "builds SVG filter for B&W and hard drop shadow without blur" do
@@ -125,10 +143,10 @@ defmodule StickerShop.CustomStickersTest do
         CustomStickers.create_custom_sticker(%{
           "top_text" => "ANTI FASCISTE",
           "bottom_text" => "FAIT MAIN",
-          "text_style" => "white_red_outline",
+          "text_style" => "white",
           "inner_bg_color" => "#dc2626",
           "bg_removed" => true,
-          "font_size" => 74,
+          "font_size" => 76,
           "zoom" => 1.25,
           "offset_x" => 10.0,
           "offset_y" => -5.0,
@@ -190,18 +208,77 @@ defmodule StickerShop.CustomStickersTest do
                })
     end
 
-    test "Renderer.render_png renders PNG directly at requested size" do
-      out_path =
+    test "Renderer.render_png actually draws curved top and bottom text pixels inside the black ring" do
+      out_white =
         Path.join(
           System.tmp_dir!(),
-          "custom_render_test_#{System.unique_integer([:positive])}.png"
+          "custom_render_white_#{System.unique_integer([:positive])}.png"
         )
 
-      on_exit(fn -> File.rm(out_path) end)
+      out_rainbow =
+        Path.join(
+          System.tmp_dir!(),
+          "custom_render_rainbow_#{System.unique_integer([:positive])}.png"
+        )
 
-      svg = SvgBuilder.build(%{top_text: "TEST", text_style: "rainbow"}, valid_png_data_url())
-      assert {:ok, ^out_path} = Renderer.render_png(svg, out_path, 600)
-      assert <<137, 80, 78, 71, 13, 10, 26, 10, _::binary>> = File.read!(out_path)
+      on_exit(fn ->
+        File.rm(out_white)
+        File.rm(out_rainbow)
+      end)
+
+      svg_white =
+        SvgBuilder.build(
+          %{top_text: "ANTIFASCISTE", bottom_text: "BICUS 2032", text_style: "white"},
+          valid_png_data_url()
+        )
+
+      assert {:ok, ^out_white} = Renderer.render_png(svg_white, out_white, 1000)
+      {:ok, img_w} = Image.open(out_white)
+
+      # Top ring arc (center of 1000x1000 ring around y=55)
+      {:ok, top_crop} = Image.crop(img_w, 350, 15, 300, 90)
+      {:ok, top_rgba} = Vix.Vips.Image.write_to_binary(top_crop)
+
+      top_white_pixels =
+        top_rgba
+        |> :binary.bin_to_list()
+        |> Enum.chunk_every(4)
+        |> Enum.count(fn [r, g, b, a] -> a > 200 and r > 220 and g > 220 and b > 220 end)
+
+      # Bottom ring arc (center around y=945)
+      {:ok, bottom_crop} = Image.crop(img_w, 350, 895, 300, 90)
+      {:ok, bottom_rgba} = Vix.Vips.Image.write_to_binary(bottom_crop)
+
+      bottom_white_pixels =
+        bottom_rgba
+        |> :binary.bin_to_list()
+        |> Enum.chunk_every(4)
+        |> Enum.count(fn [r, g, b, a] -> a > 200 and r > 220 and g > 220 and b > 220 end)
+
+      assert top_white_pixels > 400
+      assert bottom_white_pixels > 400
+
+      # Also verify rainbow rendered text pixels in top ring
+      svg_rainbow =
+        SvgBuilder.build(
+          %{top_text: "ANTIFASCISTE", bottom_text: "LIBERTE", text_style: "rainbow"},
+          valid_png_data_url()
+        )
+
+      assert {:ok, ^out_rainbow} = Renderer.render_png(svg_rainbow, out_rainbow, 1000)
+      {:ok, img_r} = Image.open(out_rainbow)
+      {:ok, rainbow_top_crop} = Image.crop(img_r, 350, 15, 300, 90)
+      {:ok, rainbow_top_rgba} = Vix.Vips.Image.write_to_binary(rainbow_top_crop)
+
+      colored_pixels =
+        rainbow_top_rgba
+        |> :binary.bin_to_list()
+        |> Enum.chunk_every(4)
+        |> Enum.count(fn [r, g, b, a] ->
+          a > 200 and Enum.max([r, g, b]) - Enum.min([r, g, b]) > 80
+        end)
+
+      assert colored_pixels > 400
     end
 
     test "renders B&W filter + red hard drop shadow on cutout PNG with visible red silhouette pixels" do

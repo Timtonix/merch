@@ -16,12 +16,11 @@
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <p class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6">
-            <%= if @live_action == :customizer do %>
-              Contour noir, textes courbés, photo recadrée ou détourée en direct dans ton navigateur.
-            <% else %>
-              Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
-            <% end %>
+          <p
+            :if={@live_action != :customizer}
+            class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6"
+          >
+            Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
           </p>
           <%= if @live_action == :index do %>
             <.link
@@ -796,8 +795,13 @@
       <% cur_format =
         Formats.get_for_sticker(sticker, selected_format(@selected_formats, sticker.id)) %>
       <% cur_format_id = cur_format.id %>
-      <% cur_price = Formats.price_for(sticker.unit_price_cents, cur_format_id) %>
+      <% cur_price = Formats.price_for_sticker(sticker, cur_format_id) %>
       <% cur_qty = quantity(@quantities, sticker.id, cur_format_id) %>
+      <% custom_bounds = Formats.custom_bounds_for_sticker(sticker) %>
+      <% cur_custom_mm = Map.get(@custom_sizes, sticker.id, custom_bounds.default_mm) %>
+      <% custom_preview_fmt = Formats.custom_format_for_sticker(sticker, cur_custom_mm) %>
+      <% custom_preview_price = Formats.price_for_sticker(sticker, custom_preview_fmt.id) %>
+      <% is_custom_selected = Formats.custom_format_id?(cur_format_id) %>
       <div
         id="sticker-order-modal-wrapper"
         class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
@@ -1064,8 +1068,6 @@
                     phx-value-format={format.id}
                     class={[
                       "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
-                      (rem(length(sticker_formats), 2) == 1 and format.id == "poster_a4") &&
-                        "col-span-2",
                       if(is_selected,
                         do:
                           "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
@@ -1095,6 +1097,80 @@
                     </span>
                   </button>
                 <% end %>
+
+                <button
+                  id={"sticker-#{sticker.id}-format-custom"}
+                  type="button"
+                  phx-click="select_custom_size_mode"
+                  phx-value-id={sticker.id}
+                  class={[
+                    "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                    if(is_custom_selected,
+                      do:
+                        "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+                      else:
+                        "border-zinc-200 bg-zinc-50/90 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    )
+                  ]}
+                >
+                  <div class="flex w-full items-center justify-between gap-1">
+                    <span class="truncate text-xs font-semibold leading-tight">
+                      Sur-mesure
+                    </span>
+                    <%= if is_custom_selected and cur_qty > 0 do %>
+                      <span class="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">
+                        ×{cur_qty}
+                      </span>
+                    <% end %>
+                  </div>
+                  <span class={[
+                    "mt-0.5 truncate text-[11px] leading-tight tabular-nums",
+                    if(is_custom_selected,
+                      do: "text-zinc-300 dark:text-zinc-600",
+                      else: "text-zinc-500 dark:text-zinc-400"
+                    )
+                  ]}>
+                    {custom_preview_fmt.dimensions_label} · {Catalog.format_price_cents(
+                      custom_preview_price
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              <div
+                :if={is_custom_selected}
+                id={"custom-size-panel-#{sticker.id}"}
+                class="mt-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/90 p-3 dark:border-zinc-800 dark:bg-zinc-800/60"
+              >
+                <form
+                  id={"custom-size-form-#{sticker.id}"}
+                  phx-change="set_custom_size"
+                  class="space-y-2"
+                >
+                  <input type="hidden" name="sticker_id" value={sticker.id} />
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="font-semibold text-zinc-700 dark:text-zinc-200">
+                      Taille sur-mesure
+                    </span>
+                    <span class="font-mono font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                      {cur_format.dimensions_label} · {Catalog.format_price_cents(cur_price)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    name="size_mm"
+                    min={custom_bounds.min_mm}
+                    max={custom_bounds.max_mm}
+                    step="5"
+                    value={cur_custom_mm}
+                    aria-label="Taille personnalisée en millimètres"
+                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                  />
+                  <div class="flex justify-between text-[10px] font-medium tabular-nums text-zinc-400">
+                    <span>{div(custom_bounds.min_mm, 10)} cm (min 0,15 €)</span>
+                    <span>{div(custom_bounds.max_mm, 10)} cm max</span>
+                  </div>
+                </form>
               </div>
             </div>
           <% else %>

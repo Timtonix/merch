@@ -7,7 +7,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @text_styles ["white_red_outline", "rainbow", "white"]
+  @text_styles ["white", "rainbow"]
   @publish_statuses ["none", "pending", "approved", "rejected"]
 
   schema "custom_stickers" do
@@ -16,7 +16,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     field :public_token, :string
     field :top_text, :string, default: ""
     field :bottom_text, :string, default: ""
-    field :text_style, :string, default: "white_red_outline"
+    field :text_style, :string, default: "white"
     field :inner_bg_color, :string, default: "#ffffff"
     field :font_size, :integer, default: 76
     field :letter_spacing, :integer, default: 330

@@ -255,7 +255,7 @@ defmodule StickerShop.Orders do
          %Sticker{} = sticker when sticker.active or sticker.custom <-
            Catalog.get_sticker(sticker_id) do
       format = Formats.get_for_sticker(sticker, raw_format)
-      unit_price_cents = Formats.price_for(sticker.unit_price_cents, format.id)
+      unit_price_cents = Formats.price_for_sticker(sticker, format.id)
 
       {:ok,
        %{

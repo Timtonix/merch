@@ -6,7 +6,7 @@ const convertHeic = heic2any?.default || heic2any;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const FONT_FAMILY =
-  "StickerFuturaBlack, Jost* Black, Jost*, Jost, Futura, DejaVu Sans, sans-serif";
+  "'StickerFuturaBlack', 'Jost* Black', 'Jost*', Futura, 'DejaVu Sans', sans-serif";
 const RAINBOW_PALETTE = [
   "#fc3030",
   "#fc741c",
@@ -17,6 +17,29 @@ const RAINBOW_PALETTE = [
   "#fc64c4",
   "#8c50fc",
 ];
+
+function charAdvanceEm(ch) {
+  if (ch === " ") return 0.45;
+  if ("IÎÏÍil1.,'’!:;|".includes(ch)) return 0.38;
+  if ("JLFTEPS-/".includes(ch)) return 0.64;
+  if ("MWŒÆ@%".includes(ch)) return 0.94;
+  if (ch === ch.toLowerCase() && ch !== ch.toUpperCase()) return 0.62;
+  return 0.76;
+}
+
+function customPriceCents(mm) {
+  const clamped = Math.max(20, Math.min(190, Math.round(mm)));
+  const areaCm2 = (clamped * clamped) / 100.0;
+  const raw = areaCm2 * 0.5;
+  const rounded = Math.round(raw / 5.0) * 5;
+  return Math.max(15, Math.min(250, rounded));
+}
+
+function formatCmDim(mm) {
+  const rounded = Math.round(mm);
+  if (rounded % 10 === 0) return String(Math.floor(rounded / 10));
+  return `${Math.floor(rounded / 10)},${rounded % 10}`;
+}
 
 const DROP_DIRECTIONS = {
   ne: [1, -1],
@@ -274,7 +297,7 @@ export const CustomStickerEditor = {
     this.state = {
       topText: "MON STICKER",
       bottomText: "FAIT MAISON",
-      textStyle: "white_red_outline",
+      textStyle: "white",
       bgRemoved: false,
       innerBgColor: "#ffffff",
       bwFilter: false,
@@ -292,6 +315,7 @@ export const CustomStickerEditor = {
       rawCutoutDataUrl: null,
       cutoutDataUrl: null,
       format: "standard_6x6",
+      customSizeMm: 80,
       quantity: 1,
       busyBgRemoval: false,
       busyUpload: false,
@@ -327,6 +351,10 @@ export const CustomStickerEditor = {
     this.bgProgressText = this.el.querySelector("#custom-bg-progress-text");
     this.bgColorSection = this.el.querySelector("#custom-bg-color-section");
     this.bgColorPicker = this.el.querySelector("#custom-inner-bg-picker");
+    this.customSizePanel = this.el.querySelector("#custom-editor-size-panel");
+    this.customSizeRange = this.el.querySelector("#custom-editor-size-mm");
+    this.customSizeLabel = this.el.querySelector("#custom-editor-size-label");
+    this.customSizePrice = this.el.querySelector("#custom-editor-size-price");
     this.qtyValueEl = this.el.querySelector("#custom-qty-value");
     this.addToCartBtn = this.el.querySelector("#custom-add-to-cart-btn");
     this.errorBox = this.el.querySelector("#custom-editor-error");
@@ -421,29 +449,18 @@ export const CustomStickerEditor = {
     this.fxGroup.appendChild(this.imageEl);
     clipGroup.appendChild(this.fxGroup);
 
+    const placeholderText = document.createElementNS(SVG_NS, "text");
+    placeholderText.setAttribute("x", "500");
+    placeholderText.setAttribute("y", "510");
+    placeholderText.setAttribute("text-anchor", "middle");
+    placeholderText.setAttribute("fill", "#71717a");
+    placeholderText.setAttribute("font-size", "42");
+    placeholderText.setAttribute("font-weight", "700");
+    placeholderText.setAttribute("font-family", "DejaVu Sans, Arial, sans-serif");
+    placeholderText.textContent = "Ajoute ta photo";
+
     this.placeholderGroup = document.createElementNS(SVG_NS, "g");
-    const phText1 = document.createElementNS(SVG_NS, "text");
-    phText1.setAttribute("x", "500");
-    phText1.setAttribute("y", "485");
-    phText1.setAttribute("text-anchor", "middle");
-    phText1.setAttribute("fill", "#71717a");
-    phText1.setAttribute("font-size", "42");
-    phText1.setAttribute("font-weight", "700");
-    phText1.setAttribute("font-family", "DejaVu Sans, Arial, sans-serif");
-    phText1.textContent = "Ajoute ta photo";
-
-    const phText2 = document.createElementNS(SVG_NS, "text");
-    phText2.setAttribute("x", "500");
-    phText2.setAttribute("y", "535");
-    phText2.setAttribute("text-anchor", "middle");
-    phText2.setAttribute("fill", "#a1a1aa");
-    phText2.setAttribute("font-size", "25");
-    phText2.setAttribute("font-weight", "500");
-    phText2.setAttribute("font-family", "DejaVu Sans, Arial, sans-serif");
-    phText2.textContent = "PNG, JPG, WebP ou HEIC · drag & zoom";
-
-    this.placeholderGroup.appendChild(phText1);
-    this.placeholderGroup.appendChild(phText2);
+    this.placeholderGroup.appendChild(placeholderText);
     clipGroup.appendChild(this.placeholderGroup);
 
     svg.appendChild(clipGroup);
@@ -548,91 +565,66 @@ export const CustomStickerEditor = {
       this.placeholderGroup.setAttribute("visibility", "visible");
     }
 
-    const capHalf = Math.round(s.fontSize * 0.35);
-    const rTop = 445 - capHalf;
-    const rBottom = 445 + capHalf;
-
-    this.topArcPath.setAttribute("d", `M ${500 - rTop},500 A ${rTop},${rTop} 0 1,1 ${500 + rTop},500`);
-    this.bottomArcPath.setAttribute(
-      "d",
-      `M ${500 - rBottom},500 A ${rBottom},${rBottom} 0 1,0 ${500 + rBottom},500`
-    );
-
-    const lsUnits = (s.fontSize * (s.letterSpacing / 1000.0)).toFixed(2);
     this.textLayer.innerHTML = "";
-    this.appendArcText("preview-top-text-arc", s.topText.trim(), s.textStyle, s.fontSize, lsUnits);
-    this.appendArcText(
-      "preview-bottom-text-arc",
-      s.bottomText.trim(),
-      s.textStyle,
-      s.fontSize,
-      lsUnits
-    );
+    this.appendCurvedText(s.topText.trim(), "top", s.textStyle, s.fontSize, s.letterSpacing);
+    this.appendCurvedText(s.bottomText.trim(), "bottom", s.textStyle, s.fontSize, s.letterSpacing);
   },
 
-  appendArcText(arcId, text, style, fontSize, lsUnits) {
+  appendCurvedText(text, position, style, fontSize, letterSpacing) {
     if (!text) return;
 
-    const createBaseText = () => {
+    const graphemes = Array.from(text);
+    const widths = graphemes.map((ch) => charAdvanceEm(ch) * fontSize);
+    const gap = fontSize * (letterSpacing / 1000.0);
+    const totalLen =
+      widths.reduce((acc, w) => acc + w, 0) + gap * Math.max(0, graphemes.length - 1);
+    const radius = 445.0;
+    const totalAngle = totalLen / radius;
+    const boldStroke = Math.max(2.0, fontSize * 0.06).toFixed(2);
+
+    const startAngle =
+      position === "top" ? -Math.PI / 2 - totalAngle / 2 : Math.PI / 2 + totalAngle / 2;
+
+    let dist = 0;
+    let colorIdx = 0;
+
+    for (let i = 0; i < graphemes.length; i++) {
+      const ch = graphemes[i];
+      const w = widths[i];
+      const centerDist = dist + w / 2;
+      dist += w + gap;
+
+      if (ch.trim() === "") continue;
+
+      const theta =
+        position === "top" ? startAngle + centerDist / radius : startAngle - centerDist / radius;
+      const rotDeg =
+        position === "top" ? (theta * 180) / Math.PI + 90 : (theta * 180) / Math.PI - 90;
+
+      const x = (500 + radius * Math.cos(theta)).toFixed(2);
+      const y = (500 + radius * Math.sin(theta)).toFixed(2);
+
+      const color =
+        style === "rainbow"
+          ? RAINBOW_PALETTE[colorIdx % RAINBOW_PALETTE.length]
+          : "#ffffff";
+      colorIdx++;
+
       const t = document.createElementNS(SVG_NS, "text");
+      t.setAttribute("x", x);
+      t.setAttribute("y", y);
+      t.setAttribute("dy", "0.35em");
+      t.setAttribute("transform", `rotate(${rotDeg.toFixed(2)} ${x} ${y})`);
       t.setAttribute("font-family", FONT_FAMILY);
       t.setAttribute("font-weight", "900");
       t.setAttribute("font-size", String(fontSize));
-      t.setAttribute("letter-spacing", lsUnits);
       t.setAttribute("text-anchor", "middle");
-      return t;
-    };
-
-    const createTextPath = () => {
-      const tp = document.createElementNS(SVG_NS, "textPath");
-      tp.setAttribute("href", `#${arcId}`);
-      tp.setAttributeNS(XLINK_NS, "xlink:href", `#${arcId}`);
-      tp.setAttribute("startOffset", "50%");
-      return tp;
-    };
-
-    if (style === "white_red_outline") {
-      const strokeW = Math.max(8, Math.round(fontSize * 0.19));
-
-      const tStroke = createBaseText();
-      tStroke.setAttribute("fill", "none");
-      tStroke.setAttribute("stroke", "#dc2626");
-      tStroke.setAttribute("stroke-width", String(strokeW));
-      tStroke.setAttribute("stroke-linejoin", "round");
-      tStroke.setAttribute("stroke-linecap", "round");
-      const tpStroke = createTextPath();
-      tpStroke.textContent = text;
-      tStroke.appendChild(tpStroke);
-
-      const tFill = createBaseText();
-      tFill.setAttribute("fill", "#ffffff");
-      const tpFill = createTextPath();
-      tpFill.textContent = text;
-      tFill.appendChild(tpFill);
-
-      this.textLayer.appendChild(tStroke);
-      this.textLayer.appendChild(tFill);
-    } else if (style === "rainbow") {
-      const t = createBaseText();
-      const tp = createTextPath();
-      let colorIdx = 0;
-      for (const ch of Array.from(text)) {
-        const tspan = document.createElementNS(SVG_NS, "tspan");
-        tspan.textContent = ch;
-        if (ch.trim() !== "") {
-          tspan.setAttribute("fill", RAINBOW_PALETTE[colorIdx % RAINBOW_PALETTE.length]);
-          colorIdx++;
-        }
-        tp.appendChild(tspan);
-      }
-      t.appendChild(tp);
-      this.textLayer.appendChild(t);
-    } else {
-      const t = createBaseText();
-      t.setAttribute("fill", "#ffffff");
-      const tp = createTextPath();
-      tp.textContent = text;
-      t.appendChild(tp);
+      t.setAttribute("fill", color);
+      t.setAttribute("stroke", color);
+      t.setAttribute("stroke-width", boldStroke);
+      t.setAttribute("stroke-linejoin", "round");
+      t.setAttribute("stroke-linecap", "round");
+      t.textContent = ch;
       this.textLayer.appendChild(t);
     }
   },
@@ -748,8 +740,24 @@ export const CustomStickerEditor = {
       btn.classList.toggle("text-zinc-700", !active);
     });
 
+    if (this.customSizePanel) {
+      this.customSizePanel.classList.toggle("hidden", s.format !== "custom");
+    }
+    if (this.customSizeRange) {
+      this.customSizeRange.value = String(s.customSizeMm);
+    }
+    const customDim = `${formatCmDim(s.customSizeMm)}×${formatCmDim(s.customSizeMm)} cm`;
+    const customCents = customPriceCents(s.customSizeMm);
+    if (this.customSizeLabel) this.customSizeLabel.textContent = customDim;
+    if (this.customSizePrice) this.customSizePrice.textContent = formatEuros(customCents);
+
+    const customBtnSub = this.el.querySelector("#custom-format-custom-subtitle");
+    if (customBtnSub) {
+      customBtnSub.textContent = `${customDim} · ${formatEuros(customCents)}`;
+    }
+
     if (this.addToCartBtn) {
-      const unitCents = FORMAT_PRICES_CENTS[s.format] || 20;
+      const unitCents = s.format === "custom" ? customCents : FORMAT_PRICES_CENTS[s.format] || 20;
       const totalCents = unitCents * s.quantity;
       this.addToCartBtn.disabled = !hasPhoto || s.busyBgRemoval || s.busyUpload || s.submitting;
       const labelSpan = this.addToCartBtn.querySelector("[data-submit-label]");
@@ -908,7 +916,7 @@ export const CustomStickerEditor = {
         drop_shadow_x: dx,
         drop_shadow_y: dy,
         image_data_url: activeDataUrl,
-        format: s.format,
+        format: s.format === "custom" ? `custom_${s.customSizeMm}mm` : s.format,
         quantity: s.quantity,
       },
       (reply) => {
@@ -1076,6 +1084,12 @@ export const CustomStickerEditor = {
         this.state.format = btn.dataset.customFormat;
         this.syncUi();
       });
+    });
+
+    on(this.customSizeRange, "input", (e) => {
+      this.state.customSizeMm = clamp(parseInt(e.target.value, 10) || 80, 20, 190);
+      this.state.format = "custom";
+      this.syncUi();
     });
 
     on(this.el.querySelector("#custom-qty-dec"), "click", () => {

@@ -17,10 +17,12 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     "#8c50fc"
   ]
 
-  @font_family "StickerFuturaBlack, Jost* Black, Jost*, Jost, Futura, DejaVu Sans, sans-serif"
+  @font_family "'StickerFuturaBlack', 'Jost* Black', 'Jost*', Futura, 'DejaVu Sans', sans-serif"
 
   @doc """
   Builds the complete SVG XML document string for the given parameters and image data URI.
+  Uses polar per-glyph `<text transform="rotate(...)">` elements instead of `<textPath>`
+  so `librsvg` / `libvips` and all browsers render curved text identically.
   """
   def build(params, image_data_uri, opts \\ [])
       when is_map(params) and is_binary(image_data_uri) do
@@ -31,8 +33,8 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
 
     text_style =
       case fetch_string(params, :text_style) do
-        style when style in ["white_red_outline", "rainbow", "white"] -> style
-        _ -> "white_red_outline"
+        "rainbow" -> "rainbow"
+        _ -> "white"
       end
 
     bg_removed = fetch_boolean(params, :bg_removed)
@@ -54,21 +56,13 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
 
     font_size = fetch_int(params, :font_size, 76) |> max(40) |> min(92)
     letter_spacing = fetch_int(params, :letter_spacing, 330) |> max(0) |> min(500)
-    ls_units = fmt_float(font_size * (letter_spacing / 1000.0))
 
     zoom = fetch_float(params, :zoom, 1.0) |> max(0.4) |> min(4.0)
     offset_x = fetch_float(params, :offset_x, 0.0) |> max(-400.0) |> min(400.0)
     offset_y = fetch_float(params, :offset_y, 0.0) |> max(-400.0) |> min(400.0)
 
-    cap_half = round(font_size * 0.35)
-    r_top = 445 - cap_half
-    r_bottom = 445 + cap_half
-
     preserve_aspect = if bg_removed, do: "xMidYMid meet", else: "xMidYMid slice"
     escaped_uri = xml_escape(image_data_uri)
-
-    top_arc_d = "M #{500 - r_top},500 A #{r_top},#{r_top} 0 1,1 #{500 + r_top},500"
-    bottom_arc_d = "M #{500 - r_bottom},500 A #{r_bottom},#{r_bottom} 0 1,0 #{500 + r_bottom},500"
 
     filter_def =
       build_subject_filter(
@@ -89,8 +83,6 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
           <circle cx="500" cy="500" r="390" />
         </clipPath>
         #{filter_def}
-        <path id="top-text-arc" d="#{top_arc_d}" />
-        <path id="bottom-text-arc" d="#{bottom_arc_d}" />
       </defs>
 
       <!-- Contour circulaire noir calibré sur les stickers de référence -->
@@ -118,9 +110,9 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
       <!-- Liseré intérieur net -->
       <circle cx="500" cy="500" r="390" fill="none" stroke="#000000" stroke-width="5" />
 
-      <!-- Textes courbés -->
-      #{render_arc_text("top-text-arc", top_text, text_style, font_size, ls_units)}
-      #{render_arc_text("bottom-text-arc", bottom_text, text_style, font_size, ls_units)}
+      <!-- Textes courbés en coordonnées polaires (compatible navigateur + librsvg) -->
+      #{render_curved_text(top_text, :top, text_style, font_size, letter_spacing)}
+      #{render_curved_text(bottom_text, :bottom, text_style, font_size, letter_spacing)}
     </svg>
     """
   end
@@ -164,54 +156,78 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     """
   end
 
-  defp render_arc_text(_arc_id, "", _style, _font_size, _ls_units), do: ""
+  defp render_curved_text("", _position, _style, _font_size, _letter_spacing), do: ""
 
-  defp render_arc_text(arc_id, text, "white_red_outline", font_size, ls_units) do
-    escaped = xml_escape(text)
-    stroke_w = max(8, round(font_size * 0.19))
+  defp render_curved_text(text, position, style, font_size, letter_spacing) do
+    graphemes = String.graphemes(text)
+    glyph_widths = Enum.map(graphemes, &(char_advance_em(&1) * font_size))
+    gap = font_size * (letter_spacing / 1000.0)
+    count = length(glyph_widths)
+    total_len = Enum.sum(glyph_widths) + gap * max(0, count - 1)
+    radius = 445.0
+    total_angle = total_len / radius
+    bold_stroke = fmt_float(max(2.0, font_size * 0.06))
 
-    """
-    <text font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" letter-spacing="#{ls_units}" text-anchor="middle" fill="none" stroke="#dc2626" stroke-width="#{stroke_w}" stroke-linejoin="round" stroke-linecap="round">
-      <textPath href="##{arc_id}" xlink:href="##{arc_id}" startOffset="50%">#{escaped}</textPath>
-    </text>
-    <text font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" letter-spacing="#{ls_units}" text-anchor="middle" fill="#ffffff">
-      <textPath href="##{arc_id}" xlink:href="##{arc_id}" startOffset="50%">#{escaped}</textPath>
-    </text>
-    """
-  end
+    start_angle =
+      if position == :top do
+        -:math.pi() / 2.0 - total_angle / 2.0
+      else
+        :math.pi() / 2.0 + total_angle / 2.0
+      end
 
-  defp render_arc_text(arc_id, text, "rainbow", font_size, ls_units) do
-    {tspans_rev, _idx} =
-      text
-      |> String.graphemes()
-      |> Enum.reduce({[], 0}, fn ch, {acc, idx} ->
-        escaped = xml_escape(ch)
+    {nodes_rev, _dist, _color_idx} =
+      graphemes
+      |> Enum.zip(glyph_widths)
+      |> Enum.reduce({[], 0.0, 0}, fn {ch, width}, {acc, dist, color_idx} ->
+        center_dist = dist + width / 2.0
+        next_dist = dist + width + gap
 
         if String.trim(ch) == "" do
-          {["<tspan>#{escaped}</tspan>" | acc], idx}
+          {acc, next_dist, color_idx}
         else
-          color = Enum.at(@rainbow_palette, rem(idx, length(@rainbow_palette)))
-          {["<tspan fill=\"#{color}\">#{escaped}</tspan>" | acc], idx + 1}
+          {theta, rot_deg} =
+            if position == :top do
+              t = start_angle + center_dist / radius
+              {t, t * 180.0 / :math.pi() + 90.0}
+            else
+              t = start_angle - center_dist / radius
+              {t, t * 180.0 / :math.pi() - 90.0}
+            end
+
+          x = 500.0 + radius * :math.cos(theta)
+          y = 500.0 + radius * :math.sin(theta)
+          x_str = fmt_float(x)
+          y_str = fmt_float(y)
+          rot_str = fmt_float(rot_deg)
+
+          color =
+            if style == "rainbow" do
+              Enum.at(@rainbow_palette, rem(color_idx, length(@rainbow_palette)))
+            else
+              "#ffffff"
+            end
+
+          node =
+            ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" text-anchor="middle" fill="#{color}" stroke="#{color}" stroke-width="#{bold_stroke}" stroke-linejoin="round" stroke-linecap="round">#{xml_escape(ch)}</text>}
+
+          {[node | acc], next_dist, color_idx + 1}
         end
       end)
 
-    tspans = tspans_rev |> Enum.reverse() |> Enum.join()
-
-    """
-    <text font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" letter-spacing="#{ls_units}" text-anchor="middle">
-      <textPath href="##{arc_id}" xlink:href="##{arc_id}" startOffset="50%">#{tspans}</textPath>
-    </text>
-    """
+    nodes_rev |> Enum.reverse() |> Enum.join("\n  ")
   end
 
-  defp render_arc_text(arc_id, text, _white, font_size, ls_units) do
-    escaped = xml_escape(text)
+  defp char_advance_em(" "), do: 0.45
 
-    """
-    <text font-family="#{@font_family}" font-weight="900" font-size="#{font_size}" letter-spacing="#{ls_units}" text-anchor="middle" fill="#ffffff">
-      <textPath href="##{arc_id}" xlink:href="##{arc_id}" startOffset="50%">#{escaped}</textPath>
-    </text>
-    """
+  defp char_advance_em(ch)
+       when ch in ["I", "Î", "Ï", "Í", "i", "l", "1", ".", ",", "'", "’", "!", ":", ";", "|"],
+       do: 0.38
+
+  defp char_advance_em(ch) when ch in ["J", "L", "F", "T", "E", "P", "S", "-", "/"], do: 0.64
+  defp char_advance_em(ch) when ch in ["M", "W", "Œ", "Æ", "@", "%"], do: 0.94
+
+  defp char_advance_em(ch) do
+    if ch == String.downcase(ch) and ch != String.upcase(ch), do: 0.62, else: 0.76
   end
 
   defp fetch_string(params, key) do

@@ -53,13 +53,58 @@ defmodule StickerShop.Catalog.Formats do
   ]
 
   @default_format_id "standard_6x6"
+  @min_custom_price_cents 15
+  @min_custom_mm 20
+  @max_a4_short_mm 190
+  @max_a4_long_mm 270
+  @default_custom_mm 80
 
   def all, do: @formats
 
   def default_id, do: @default_format_id
 
+  def default_custom_mm, do: @default_custom_mm
+
+  def custom_format_id(max_mm) when is_number(max_mm) do
+    "custom_#{round(max_mm)}mm"
+  end
+
+  def custom_format_id?(format_id) when is_binary(format_id) do
+    match?({:ok, _}, parse_custom_format_id(format_id))
+  end
+
+  def custom_format_id?(_), do: false
+
+  def parse_custom_format_id(format_id) when is_binary(format_id) do
+    case Regex.run(~r/\Acustom_(\d+)mm\z/, String.trim(format_id)) do
+      [_, raw_mm] ->
+        mm = String.to_integer(raw_mm)
+        if mm >= @min_custom_mm and mm <= @max_a4_long_mm, do: {:ok, mm}, else: :error
+
+      _ ->
+        :error
+    end
+  end
+
+  def parse_custom_format_id(_), do: :error
+
   def get(format_id) when is_binary(format_id) do
-    Enum.find(@formats, &(&1.id == format_id)) || get(@default_format_id)
+    case parse_custom_format_id(format_id) do
+      {:ok, mm} ->
+        %{
+          id: format_id,
+          label: "Sur-mesure",
+          short_label: "Sur-mesure",
+          dimensions_label: format_dimensions_label(mm, mm),
+          width_mm: mm,
+          height_mm: mm,
+          fixed_price_cents: nil,
+          custom_size: true
+        }
+
+      :error ->
+        Enum.find(@formats, &(&1.id == format_id)) || get(@default_format_id)
+    end
   end
 
   def get(_), do: get(@default_format_id)
@@ -183,9 +228,75 @@ defmodule StickerShop.Catalog.Formats do
   end
 
   @doc """
+  Retourne les bornes min/max (en mm sur le grand côté) autorisées sur A4 pour
+  une taille sur-mesure proportionnelle à ce sticker.
+  """
+  def custom_bounds_for_sticker(sticker) when is_map(sticker) do
+    bw = max(10, Map.get(sticker, :width_mm) || 60)
+    bh = max(10, Map.get(sticker, :height_mm) || 60)
+    long_side = max(bw, bh)
+    short_side = min(bw, bh)
+
+    max_scale = min(@max_a4_long_mm / long_side, @max_a4_short_mm / short_side)
+    max_mm = trunc(long_side * max_scale) |> max(@min_custom_mm) |> min(@max_a4_long_mm)
+    default_mm = @default_custom_mm |> min(max_mm) |> max(@min_custom_mm)
+
+    %{min_mm: @min_custom_mm, max_mm: max_mm, default_mm: default_mm}
+  end
+
+  def custom_bounds_for_sticker(_),
+    do: %{min_mm: @min_custom_mm, max_mm: @max_a4_short_mm, default_mm: @default_custom_mm}
+
+  @doc """
+  Construit la définition complète d'un format sur-mesure à partir du grand côté
+  souhaité (`target_max_mm`), borné automatiquement à l'A4 (`190×270 mm`).
+  """
+  def custom_format_for_sticker(sticker, target_max_mm) when is_map(sticker) do
+    bw = max(10, Map.get(sticker, :width_mm) || 60)
+    bh = max(10, Map.get(sticker, :height_mm) || 60)
+    bounds = custom_bounds_for_sticker(sticker)
+    clamped_max = target_max_mm |> round() |> max(bounds.min_mm) |> min(bounds.max_mm)
+
+    {w_mm, h_mm} =
+      if bw >= bh do
+        {clamped_max, max(10, round(clamped_max * (bh / bw)))}
+      else
+        {max(10, round(clamped_max * (bw / bh))), clamped_max}
+      end
+
+    %{
+      id: custom_format_id(clamped_max),
+      label: "Sur-mesure",
+      short_label: "Sur-mesure",
+      dimensions_label: format_dimensions_label(w_mm, h_mm),
+      width_mm: w_mm,
+      height_mm: h_mm,
+      fixed_price_cents: nil,
+      custom_size: true
+    }
+  end
+
+  @doc """
   Retourne la définition du format `format_id` adaptée au sticker (ou repli vers son
   format par défaut / unique s'il n'est plus proposé).
   """
+  def get_for_sticker(sticker, format_id) when is_map(sticker) do
+    single_size? = Map.get(sticker, :single_size_only) || false
+
+    case {single_size?, parse_custom_format_id(format_id)} do
+      {false, {:ok, mm}} ->
+        custom_format_for_sticker(sticker, mm)
+
+      _ ->
+        formats = for_sticker(sticker)
+
+        case Enum.find(formats, &(&1.id == format_id)) do
+          nil -> hd(formats)
+          found -> found
+        end
+    end
+  end
+
   def get_for_sticker(sticker, format_id) do
     formats = for_sticker(sticker)
 
@@ -201,6 +312,36 @@ defmodule StickerShop.Catalog.Formats do
   def dimensions_for(sticker, format_id) do
     fmt = get_for_sticker(sticker, format_id)
     {fmt.width_mm, fmt.height_mm}
+  end
+
+  @doc """
+  Calcule le prix unitaire en centimes pour un sticker et un `format_id` donnés,
+  en gérant à la fois les 5 formats fixes et le sur-mesure (`custom_<mm>mm`)
+  proportionnel à la surface avec plancher strict à `15c`.
+  """
+  def price_for_sticker(sticker, format_id) when is_map(sticker) do
+    base = Map.get(sticker, :unit_price_cents) || 20
+    single_size? = Map.get(sticker, :single_size_only) || false
+
+    if not single_size? and custom_format_id?(format_id) do
+      fmt = get_for_sticker(sticker, format_id)
+      custom_price_cents(base, fmt.width_mm, fmt.height_mm)
+    else
+      price_for(base, format_id)
+    end
+  end
+
+  @doc """
+  Calcule le tarif proportionnel à la surface (`0,50 c/cm²` × `base_price / 20`,
+  arrondi à 5c, plancher `15c`).
+  """
+  def custom_price_cents(base_price_cents, width_mm, height_mm)
+      when is_integer(base_price_cents) and is_number(width_mm) and is_number(height_mm) do
+    area_cm2 = width_mm * height_mm / 100.0
+    raw = area_cm2 * 0.50 * (base_price_cents / 20.0)
+    rounded = round(raw / 5.0) * 5
+    capped = if base_price_cents <= 20, do: min(rounded, 250), else: rounded
+    max(@min_custom_price_cents, capped)
   end
 
   @doc """

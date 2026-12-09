@@ -9,6 +9,8 @@ defmodule StickerShop.Application do
 
   @impl true
   def start(_type, _args) do
+    _ = StickerShop.CustomStickers.Renderer.ensure_fontconfig!()
+
     children = [
       StickerShopWeb.Telemetry,
       StickerShop.Repo,

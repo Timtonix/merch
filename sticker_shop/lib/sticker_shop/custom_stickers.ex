@@ -308,7 +308,7 @@ defmodule StickerShop.CustomStickers do
       public_token: token,
       top_text: top_text,
       bottom_text: bottom_text,
-      text_style: fetch_param(params, :text_style) || "white_red_outline",
+      text_style: fetch_param(params, :text_style) || "white",
       inner_bg_color: fetch_param(params, :inner_bg_color) || "#ffffff",
       font_size: fetch_param(params, :font_size) || 76,
       letter_spacing: fetch_param(params, :letter_spacing) || 330,

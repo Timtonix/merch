@@ -82,6 +82,39 @@ defmodule StickerShop.OrdersTest do
       assert medium.height_mm == 100
     end
 
+    test "create_order/2 supports proportional custom size formats (custom_<mm>mm)" do
+      {:ok, sticker_20c} =
+        Catalog.create_sticker(%{
+          name: "Rond Base 20c",
+          unit_price_cents: 20,
+          image_path: "priv/stickers/base20.png",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, %Order{} = order} =
+        Orders.create_order(
+          %{customer_name: "Sam", customer_email: "sam@example.com"},
+          [
+            %{sticker_id: sticker_20c.id, quantity: 2, format: "custom_80mm"},
+            %{sticker_id: sticker_20c.id, quantity: 1, format: "custom_30mm"}
+          ]
+        )
+
+      # custom_80mm = 30c * 2 = 60c; custom_30mm = 15c minimum * 1 = 15c -> Total = 75c
+      assert order.total_cents == 75
+
+      item_80 = Enum.find(order.order_items, &(&1.format == "custom_80mm"))
+      assert item_80.width_mm == 80
+      assert item_80.height_mm == 80
+      assert item_80.unit_price_cents == 30
+
+      item_30 = Enum.find(order.order_items, &(&1.format == "custom_30mm"))
+      assert item_30.width_mm == 30
+      assert item_30.height_mm == 30
+      assert item_30.unit_price_cents == 15
+    end
+
     test "create_order/2 ignores client-supplied prices", %{sticker: sticker} do
       attrs = %{customer_name: "Tim", customer_email: "tim@example.com"}
       items = [%{sticker_id: sticker.id, quantity: 2, unit_price_cents: 1}]

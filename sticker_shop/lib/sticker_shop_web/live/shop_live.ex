@@ -49,6 +49,7 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:active_promotions, active_promotions)
       |> assign(:formats, Formats.all())
       |> assign(:selected_formats, %{})
+      |> assign(:custom_sizes, %{})
       |> assign(:selected_category, "all")
       |> assign(:search_query, "")
       |> assign(:unlocked_categories, unlocked_categories)
@@ -248,6 +249,44 @@ defmodule StickerShopWeb.ShopLive do
 
       {:noreply,
        socket
+       |> assign(:selected_formats, selected_formats)
+       |> maybe_stream_insert_catalog_sticker(sticker)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("select_custom_size_mode", %{"id" => raw_id}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         %{} = sticker <- Map.get(socket.assigns.stickers_by_id, id) do
+      bounds = Formats.custom_bounds_for_sticker(sticker)
+      cur_mm = Map.get(socket.assigns.custom_sizes, id, bounds.default_mm)
+      fmt = Formats.custom_format_for_sticker(sticker, cur_mm)
+      custom_sizes = Map.put(socket.assigns.custom_sizes, id, max(fmt.width_mm, fmt.height_mm))
+      selected_formats = Map.put(socket.assigns.selected_formats, id, fmt.id)
+
+      {:noreply,
+       socket
+       |> assign(:custom_sizes, custom_sizes)
+       |> assign(:selected_formats, selected_formats)
+       |> maybe_stream_insert_catalog_sticker(sticker)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("set_custom_size", %{"sticker_id" => raw_id, "size_mm" => raw_mm}, socket) do
+    with {id, ""} <- Integer.parse(raw_id),
+         {parsed_mm, ""} <- Integer.parse(to_string(raw_mm)),
+         %{} = sticker <- Map.get(socket.assigns.stickers_by_id, id) do
+      fmt = Formats.custom_format_for_sticker(sticker, parsed_mm)
+      actual_max_mm = max(fmt.width_mm, fmt.height_mm)
+      custom_sizes = Map.put(socket.assigns.custom_sizes, id, actual_max_mm)
+      selected_formats = Map.put(socket.assigns.selected_formats, id, fmt.id)
+
+      {:noreply,
+       socket
+       |> assign(:custom_sizes, custom_sizes)
        |> assign(:selected_formats, selected_formats)
        |> maybe_stream_insert_catalog_sticker(sticker)}
     else
@@ -792,7 +831,7 @@ defmodule StickerShopWeb.ShopLive do
     |> Enum.map(fn {{id, format_id}, qty} ->
       sticker = Map.fetch!(stickers_by_id, id)
       format = Formats.get_for_sticker(sticker, format_id)
-      unit_price = Formats.price_for(sticker.unit_price_cents, format.id)
+      unit_price = Formats.price_for_sticker(sticker, format.id)
 
       %{
         sticker: sticker,

@@ -279,6 +279,74 @@ defmodule StickerShop.CatalogTest do
       assert [%{id: "standard_6x6", label: "Taille unique", width_mm: 120, height_mm: 30}] =
                single
     end
+
+    test "supports proportional custom sizes (custom_<mm>mm) with A4 clamping and 15c minimum pricing" do
+      alias StickerShop.Catalog.Formats
+
+      assert Formats.custom_format_id(80) == "custom_80mm"
+      assert {:ok, 80} = Formats.parse_custom_format_id("custom_80mm")
+      assert :error = Formats.parse_custom_format_id("custom_10mm")
+      assert :error = Formats.parse_custom_format_id("standard_6x6")
+
+      square = %Sticker{
+        unit_price_cents: 20,
+        width_mm: 60,
+        height_mm: 60,
+        single_size_only: false
+      }
+
+      rect = %Sticker{unit_price_cents: 20, width_mm: 120, height_mm: 60, single_size_only: false}
+      shiny = %Sticker{unit_price_cents: 30, width_mm: 60, height_mm: 60, single_size_only: false}
+      single = %Sticker{unit_price_cents: 40, width_mm: 90, height_mm: 50, single_size_only: true}
+
+      # Square 60x60 custom dimensions & bounds
+      assert Formats.custom_bounds_for_sticker(square) == %{
+               min_mm: 20,
+               max_mm: 190,
+               default_mm: 80
+             }
+
+      fmt_80 = Formats.get_for_sticker(square, "custom_80mm")
+      assert fmt_80.width_mm == 80
+      assert fmt_80.height_mm == 80
+      assert fmt_80.dimensions_label == "8×8 cm"
+      assert fmt_80.short_label == "Sur-mesure"
+
+      # Rectangle 2:1 preserves aspect ratio and allows up to 270mm longest side (27x13.5 cm <= 19x27 A4)
+      assert Formats.custom_bounds_for_sticker(rect) == %{
+               min_mm: 20,
+               max_mm: 270,
+               default_mm: 80
+             }
+
+      fmt_rect = Formats.get_for_sticker(rect, "custom_100mm")
+      assert fmt_rect.width_mm == 100
+      assert fmt_rect.height_mm == 50
+      assert fmt_rect.dimensions_label == "10×5 cm"
+
+      # Clamps oversized request to A4 max_mm for square (190mm)
+      fmt_huge = Formats.get_for_sticker(square, "custom_260mm")
+      assert fmt_huge.width_mm == 190
+      assert fmt_huge.height_mm == 190
+
+      # single_size_only ignores custom format
+      assert Formats.get_for_sticker(single, "custom_100mm").id == "standard_6x6"
+
+      # Proportional surface pricing floored at 15c
+      assert Formats.price_for_sticker(square, "custom_30mm") == 15
+      assert Formats.price_for_sticker(square, "custom_40mm") == 15
+      assert Formats.price_for_sticker(square, "custom_60mm") == 20
+      assert Formats.price_for_sticker(square, "custom_80mm") == 30
+      assert Formats.price_for_sticker(square, "custom_100mm") == 50
+      assert Formats.price_for_sticker(square, "custom_120mm") == 70
+      assert Formats.price_for_sticker(square, "custom_140mm") == 100
+      assert Formats.price_for_sticker(square, "custom_190mm") == 180
+
+      # Scales linearly with sticker base price (30c = 1.5x of 20c)
+      assert Formats.price_for_sticker(shiny, "custom_100mm") == 75
+      # Rect 10x5cm = 50cm2 at 20c base -> 25c
+      assert Formats.price_for_sticker(rect, "custom_100mm") == 25
+    end
   end
 
   describe "image_optimizer" do

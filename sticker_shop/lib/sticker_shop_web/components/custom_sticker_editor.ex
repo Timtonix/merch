@@ -26,11 +26,6 @@ defmodule StickerShopWeb.CustomStickerEditor do
           <.icon name="hero-arrow-left" class="size-3.5" />
           <span>Retour à la boutique</span>
         </.link>
-
-        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-          <.icon name="hero-sparkles" class="size-3.5" />
-          <span>Dès 0,15 € · Rendu HD 300 DPI</span>
-        </span>
       </div>
 
       <section
@@ -47,10 +42,6 @@ defmodule StickerShopWeb.CustomStickerEditor do
               class="vinyl-studio-bg relative mx-auto aspect-square w-full max-w-[340px] cursor-grab overflow-hidden rounded-3xl border border-zinc-200/90 p-3 shadow-sm touch-none select-none active:cursor-grabbing dark:border-zinc-700"
             >
             </div>
-
-            <p class="text-center text-[11px] text-zinc-500">
-              Glisse la photo dans le cercle pour la recadrer · Pince ou utilise la molette pour zoomer
-            </p>
 
             <!-- Contrôles Zoom & Recentrer -->
             <div class="space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
@@ -134,7 +125,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   class="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
                 >
                   <.icon name="hero-sparkles" class="size-4" />
-                  <span>Détourer le sujet (fond transparent)</span>
+                  <span>Détourer le sujet</span>
                 </button>
 
                 <button
@@ -201,9 +192,6 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     value="130"
                     class="h-2 w-full cursor-pointer accent-emerald-600"
                   />
-                  <p class="text-[11px] text-zinc-500">
-                    Monte le curseur si le détourage IA laisse un halo ou une ombre grise à côté du sujet.
-                  </p>
                 </div>
 
                 <div class="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
@@ -215,11 +203,8 @@ defmodule StickerShopWeb.CustomStickerEditor do
                       class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition active:scale-[0.98]"
                     >
                       <.icon name="hero-square-2-stack" class="size-3.5" />
-                      <span>Ombre couleur nette (sans flou)</span>
+                      <span>Ombre couleur</span>
                     </button>
-                    <span class="text-[10px] font-medium text-zinc-500">
-                      Effet détouré décalé (blur = 0)
-                    </span>
                   </div>
 
                   <div id="custom-drop-shadow-options" class="hidden space-y-2.5 pt-1">
@@ -346,16 +331,11 @@ defmodule StickerShopWeb.CustomStickerEditor do
               </div>
             </div>
 
-            <!-- 2. Textes courbés & Style (Futura Black / Jost 900) -->
+            <!-- 2. Textes -->
             <div class="space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs font-bold uppercase tracking-wider text-zinc-500">
-                  2. Textes courbés (Futura Black)
-                </span>
-                <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  Espacement Canva 330 par défaut
-                </span>
-              </div>
+              <span class="block text-xs font-bold uppercase tracking-wider text-zinc-500">
+                2. Textes
+              </span>
 
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -391,13 +371,13 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div class="flex items-center gap-2.5">
+              <div id="custom-text-sliders" class="space-y-3">
+                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
                   <label
                     for="custom-font-size"
-                    class="shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                    class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
                   >
-                    Taille :
+                    Taille
                   </label>
                   <input
                     id="custom-font-size"
@@ -406,22 +386,22 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     max="92"
                     step="2"
                     value="76"
-                    class="h-2 flex-1 cursor-pointer accent-zinc-900 dark:accent-white"
+                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
                   />
                   <span
                     id="custom-font-size-label"
-                    class="w-11 text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
+                    class="text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
                   >
                     76 px
                   </span>
                 </div>
 
-                <div class="flex items-center gap-2.5">
+                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
                   <label
                     for="custom-letter-spacing"
-                    class="shrink-0 text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                    class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
                   >
-                    Espacement :
+                    Espacement
                   </label>
                   <input
                     id="custom-letter-spacing"
@@ -430,24 +410,24 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     max="500"
                     step="10"
                     value="330"
-                    class="h-2 flex-1 cursor-pointer accent-zinc-900 dark:accent-white"
+                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
                   />
                   <span
                     id="custom-letter-spacing-label"
-                    class="w-9 text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
+                    class="text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
                   >
                     330
                   </span>
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div class="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  data-text-style="white_red_outline"
+                  data-text-style="white"
                   class="rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-[0.98]"
                 >
-                  Blanc + contour rouge
+                  Blanc
                 </button>
                 <button
                   type="button"
@@ -455,13 +435,6 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   class="rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-[0.98]"
                 >
                   Arc-en-ciel
-                </button>
-                <button
-                  type="button"
-                  data-text-style="white"
-                  class="rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-[0.98]"
-                >
-                  Blanc simple
                 </button>
               </div>
             </div>
@@ -488,6 +461,53 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     )}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  data-custom-format="custom"
+                  class="flex flex-col rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]"
+                >
+                  <span class="text-xs font-bold leading-tight">
+                    Sur-mesure
+                  </span>
+                  <span
+                    id="custom-format-custom-subtitle"
+                    class="mt-0.5 text-[11px] tabular-nums opacity-80"
+                  >
+                    8×8 cm · 0,30 €
+                  </span>
+                </button>
+              </div>
+
+              <div
+                id="custom-editor-size-panel"
+                class="hidden space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40"
+              >
+                <div class="flex items-center justify-between text-xs">
+                  <label
+                    for="custom-editor-size-mm"
+                    class="font-semibold text-zinc-700 dark:text-zinc-200"
+                  >
+                    Diamètre personnalisé
+                  </label>
+                  <div class="flex items-center gap-2 font-mono text-[11px] font-bold tabular-nums">
+                    <span id="custom-editor-size-label" class="text-zinc-900 dark:text-zinc-100">
+                      8×8 cm
+                    </span>
+                    <span class="text-zinc-400">·</span>
+                    <span id="custom-editor-size-price" class="text-emerald-700 dark:text-emerald-300">
+                      0,30 €
+                    </span>
+                  </div>
+                </div>
+                <input
+                  id="custom-editor-size-mm"
+                  type="range"
+                  min="20"
+                  max="190"
+                  step="5"
+                  value="80"
+                  class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                />
               </div>
 
               <p
@@ -561,9 +581,6 @@ defmodule StickerShopWeb.CustomStickerEditor do
             Mes créations ({length(@my_custom_stickers)})
           </h2>
         </div>
-        <span class="text-[11px] text-zinc-500">
-          Clique pour recommander, partager par lien ou proposer à la boutique
-        </span>
       </div>
 
       <div class="grid grid-cols-3 gap-2.5 sm:grid-cols-5 md:grid-cols-6">
