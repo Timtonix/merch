@@ -69,6 +69,7 @@ defmodule StickerShop.Orders do
       Repo.all(
         from o in Order,
           where: o.id in ^ids and o.status != :printed,
+          order_by: [asc: o.id],
           preload: [order_items: :sticker]
       )
 
