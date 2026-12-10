@@ -1,1465 +1,986 @@
 <Layouts.app flash={@flash} current_scope={@current_scope} max_width_class="max-w-7xl">
   <div id="shop-creations-sync" phx-hook="MyCreationsSync" class="space-y-5 sm:space-y-7">
-    <!-- Hero compact Studio Vinyl -->
-    <section class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div class="space-y-1.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl">
-            <%= if @live_action == :customizer do %>
-              Créer mon sticker rond
-            <% else %>
-              Stickers Antifascistes
-            <% end %>
+    <%= if @live_action == :landing do %>
+      <section
+        id="landing-hero"
+        class="mx-auto max-w-4xl space-y-8 py-4 sm:py-10"
+      >
+        <div class="rounded-3xl border border-zinc-200/80 bg-white p-6 text-center shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-900">
+          <img
+            src={~p"/images/hero_logo.png"}
+            alt="Stickers Antifascistes"
+            class="mx-auto size-24 rounded-3xl object-contain drop-shadow-sm sm:size-28"
+          />
+
+          <h1 class="mt-5 text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-4xl">
+            Stickers Antifascistes
           </h1>
-          <span class="hidden sm:inline-flex items-center rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300">
-            5 formats · dès 0,15 € · 300 DPI
-          </span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <p
-            :if={@live_action != :customizer}
-            class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6"
-          >
-            Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
+          <p class="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400 sm:text-base">
+            Stickers vinyle haute définition imprimés à la demande dès 0,15 €. Commande dans le catalogue ou crée ton propre sticker rond en direct.
           </p>
-          <%= if @live_action == :index do %>
+
+          <div
+            :if={@landing_preview_stickers != []}
+            class="mt-6 flex items-center justify-center gap-3 overflow-hidden py-1"
+          >
+            <img
+              :for={sticker <- @landing_preview_stickers}
+              src={Catalog.thumbnail_path(sticker.image_path)}
+              onerror={"this.onerror=null;this.src='#{sticker.image_path}'"}
+              alt={sticker.name}
+              class="vinyl-studio-bg size-14 rounded-2xl border border-zinc-200/80 object-contain p-1.5 shadow-2xs sm:size-16 dark:border-zinc-700"
+            />
+          </div>
+
+          <div class="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <.link
-              id="hero-create-custom-btn"
-              patch={~p"/creer"}
-              class="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+              id="landing-shop-cta"
+              patch={~p"/boutique"}
+              class="group flex flex-col items-start justify-between gap-4 rounded-3xl border border-zinc-900 bg-zinc-900 p-6 text-left text-white shadow-md transition hover:-translate-y-0.5 hover:bg-zinc-800 hover:shadow-lg active:scale-[0.99] dark:border-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
             >
-              <.icon name="hero-sparkles" class="size-3.5" />
-              <span>Créer le tien</span>
+              <div class="flex w-full items-center justify-between">
+                <span class="flex size-11 items-center justify-center rounded-2xl bg-white/15 dark:bg-zinc-900/10">
+                  <.icon name="hero-squares-2x2" class="size-6" />
+                </span>
+                <.icon
+                  name="hero-arrow-right"
+                  class="size-5 opacity-70 transition group-hover:translate-x-1 group-hover:opacity-100"
+                />
+              </div>
+              <div>
+                <span class="block text-lg font-bold tracking-tight sm:text-xl">
+                  Commandez vos stickers
+                </span>
+                <span class="mt-1 block text-xs opacity-80 sm:text-sm">
+                  {category_count(@category_counts, "all")} visuels disponibles · formats standards & sur-mesure
+                </span>
+              </div>
             </.link>
-          <% end %>
+
+            <.link
+              id="landing-create-cta"
+              patch={~p"/creer"}
+              class="group flex flex-col items-start justify-between gap-4 rounded-3xl border-2 border-emerald-500/80 bg-emerald-50/70 p-6 text-left text-zinc-900 shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-100/80 hover:shadow-md active:scale-[0.99] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-zinc-50 dark:hover:bg-emerald-950/80"
+            >
+              <div class="flex w-full items-center justify-between">
+                <span class="flex size-11 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-2xs">
+                  <.icon name="hero-sparkles" class="size-6" />
+                </span>
+                <.icon
+                  name="hero-arrow-right"
+                  class="size-5 text-emerald-700 opacity-70 transition group-hover:translate-x-1 group-hover:opacity-100 dark:text-emerald-300"
+                />
+              </div>
+              <div>
+                <span class="block text-lg font-bold tracking-tight sm:text-xl">
+                  Créez vos stickers
+                </span>
+                <span class="mt-1 block text-xs text-zinc-600 dark:text-zinc-300 sm:text-sm">
+                  Photo, détourage IA & texte courbé · dès 0,15 €
+                </span>
+              </div>
+            </.link>
+          </div>
         </div>
-      </div>
+      </section>
+    <% else %>
+      <!-- Hero compact Studio Vinyl -->
+      <section class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl">
+              <%= if @live_action == :customizer do %>
+                Créer mon sticker rond
+              <% else %>
+                Stickers Antifascistes
+              <% end %>
+            </h1>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <p
+              :if={@live_action != :customizer}
+              class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6"
+            >
+              Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
+            </p>
+            <%= if @live_action in [:index, :shared_sticker] do %>
+              <.link
+                id="hero-create-custom-btn"
+                patch={~p"/creer"}
+                class="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+              >
+                <.icon name="hero-sparkles" class="size-3.5" />
+                <span>Créer le tien</span>
+              </.link>
+            <% end %>
+          </div>
+        </div>
 
-      <div class="flex items-center justify-between gap-2 sm:justify-end">
-        <span class="inline-flex sm:hidden items-center rounded-full border border-zinc-200/80 bg-zinc-100/80 px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300">
-          5 formats · dès 0,15 €
-        </span>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            id="cart-summary-badge"
+            type="button"
+            phx-click="open_cart_drawer"
+            class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-zinc-300 hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:px-4 sm:py-2 sm:text-sm"
+          >
+            <.icon name="hero-shopping-bag" class="size-4 text-zinc-500 dark:text-zinc-400" />
+            <span id="cart-count" class="font-bold tabular-nums">{@cart_count}</span>
+            <span class="text-zinc-400">·</span>
+            <span id="cart-total" class="font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {Catalog.format_price_cents(@cart_total_cents)}
+            </span>
+          </button>
+        </div>
+      </section>
 
-        <button
-          id="cart-summary-badge"
-          type="button"
-          phx-click="open_cart_drawer"
-          class="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 shadow-xs transition hover:border-zinc-300 hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 sm:px-4 sm:py-2 sm:text-sm"
-        >
-          <.icon name="hero-shopping-bag" class="size-4 text-zinc-500 dark:text-zinc-400" />
-          <span id="cart-count" class="font-bold tabular-nums">{@cart_count}</span>
-          <span class="text-zinc-400">·</span>
-          <span id="cart-total" class="font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-            {Catalog.format_price_cents(@cart_total_cents)}
-          </span>
-        </button>
-      </div>
-    </section>
+      <!-- Barre de filtres sticky : Rail horizontal de catégories + Recherche & Densité 2/3/4 -->
+      <div
+        :if={@live_action in [:index, :shared_sticker]}
+        class="sticky top-[64px] z-30 -mx-3.5 border-y border-zinc-200/80 bg-base-100/90 px-3.5 py-2.5 backdrop-blur-md dark:border-zinc-800/90 sm:mx-0 sm:rounded-2xl sm:border sm:px-4 sm:py-3 sm:shadow-2xs"
+      >
+        <!-- Rail de catégories scrollable horizontalement sur mobile -->
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <button
+            id="filter-category-all"
+            type="button"
+            phx-click="filter_category"
+            phx-value-category="all"
+            class={[
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
+              if(@selected_category == "all",
+                do:
+                  "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+                else:
+                  "border-zinc-200/90 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              )
+            ]}
+          >
+            <.icon name="hero-squares-2x2" class="size-3.5" />
+            <span>Tous</span>
+            <span class={[
+              "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
+              if(@selected_category == "all",
+                do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
+                else: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+              )
+            ]}>
+              {category_count(@category_counts, "all")}
+            </span>
+          </button>
 
-    <!-- Barre de filtres sticky : Rail horizontal de catégories + Recherche & Densité 2/3/4 -->
-    <div
-      :if={@live_action != :customizer}
-      class="sticky top-[64px] z-30 -mx-3.5 border-y border-zinc-200/80 bg-base-100/90 px-3.5 py-2.5 backdrop-blur-md dark:border-zinc-800/90 sm:mx-0 sm:rounded-2xl sm:border sm:px-4 sm:py-3 sm:shadow-2xs"
-    >
-      <!-- Rail de catégories scrollable horizontalement sur mobile -->
-      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
-        <button
-          id="filter-category-all"
-          type="button"
-          phx-click="filter_category"
-          phx-value-category="all"
-          class={[
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
-            if(@selected_category == "all",
-              do:
-                "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
-              else:
-                "border-zinc-200/90 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            )
-          ]}
-        >
-          <.icon name="hero-squares-2x2" class="size-3.5" />
-          <span>Tous</span>
-          <span class={[
-            "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
-            if(@selected_category == "all",
-              do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
-              else: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-            )
-          ]}>
-            {category_count(@category_counts, "all")}
-          </span>
-        </button>
+          <button
+            :for={cat <- @categories}
+            id={"filter-category-#{cat.slug}"}
+            type="button"
+            phx-click="filter_category"
+            phx-value-category={cat.slug}
+            class={[
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
+              cond do
+                Category.protected?(cat) and cat.slug not in @unlocked_categories ->
+                  "border-amber-200/90 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
 
-        <button
-          :for={cat <- @categories}
-          id={"filter-category-#{cat.slug}"}
-          type="button"
-          phx-click="filter_category"
-          phx-value-category={cat.slug}
-          class={[
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
-            cond do
-              Category.protected?(cat) and cat.slug not in @unlocked_categories ->
-                "border-amber-200/90 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-950/80"
+                @selected_category == cat.slug ->
+                  "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900"
 
-              @selected_category == cat.slug ->
-                "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900"
+                Category.protected?(cat) ->
+                  "border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
 
-              Category.protected?(cat) ->
-                "border-emerald-200 bg-emerald-50/80 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
-
-              true ->
-                "border-zinc-200/90 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            end
-          ]}
-        >
-          <%= if Category.protected?(cat) do %>
-            <%= if cat.slug in @unlocked_categories do %>
-              <.icon
-                name="hero-lock-open"
-                class={[
-                  "size-3.5",
+                true ->
+                  "border-zinc-200/90 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              end
+            ]}
+          >
+            <%= if Category.protected?(cat) do %>
+              <%= if cat.slug in @unlocked_categories do %>
+                <.icon
+                  name="hero-lock-open"
+                  class={[
+                    "size-3.5",
+                    if(@selected_category == cat.slug,
+                      do: "text-emerald-400 dark:text-emerald-600",
+                      else: "text-emerald-600 dark:text-emerald-400"
+                    )
+                  ]}
+                />
+                <span>{cat.name}</span>
+                <span class={[
+                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
                   if(@selected_category == cat.slug,
-                    do: "text-emerald-400 dark:text-emerald-600",
-                    else: "text-emerald-600 dark:text-emerald-400"
+                    do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
+                    else:
+                      "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200"
                   )
-                ]}
-              />
+                ]}>
+                  {category_count(@category_counts, cat.slug)}
+                </span>
+              <% else %>
+                <.icon
+                  name="hero-lock-closed"
+                  class="size-3.5 text-amber-600 dark:text-amber-400"
+                />
+                <span>{cat.name}</span>
+                <span class="rounded-full bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-900 dark:bg-amber-900/70 dark:text-amber-200">
+                  Code
+                </span>
+              <% end %>
+            <% else %>
               <span>{cat.name}</span>
               <span class={[
                 "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
                 if(@selected_category == cat.slug,
                   do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
-                  else:
-                    "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200"
+                  else: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
                 )
               ]}>
                 {category_count(@category_counts, cat.slug)}
               </span>
-            <% else %>
-              <.icon name="hero-lock-closed" class="size-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{cat.name}</span>
-              <span class="rounded-full bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-amber-900 dark:bg-amber-900/70 dark:text-amber-200">
-                Code
-              </span>
             <% end %>
-          <% else %>
-            <span>{cat.name}</span>
-            <span class={[
-              "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
-              if(@selected_category == cat.slug,
-                do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
-                else: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-              )
-            ]}>
-              {category_count(@category_counts, cat.slug)}
-            </span>
-          <% end %>
-        </button>
-      </div>
-
-      <!-- Recherche instantanée + compteur + sélecteur de colonnes 2 / 3 / 4 -->
-      <div class="mt-2.5 flex items-center gap-2">
-        <form
-          id="sticker-search-form"
-          phx-change="search"
-          phx-submit="search"
-          class="relative min-w-0 flex-1"
-        >
-          <.icon
-            name="hero-magnifying-glass"
-            class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400"
-          />
-          <input
-            id="sticker-search-input"
-            type="text"
-            name="query"
-            value={@search_query}
-            placeholder="Rechercher un sticker ou un #tag..."
-            phx-debounce="150"
-            class="w-full rounded-xl border border-zinc-200 bg-white py-1.5 pl-9 pr-8 text-xs text-zinc-900 placeholder-zinc-400 shadow-2xs focus:border-zinc-900 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-400 sm:text-sm"
-          />
-          <%= if @search_query != "" do %>
-            <button
-              id="clear-search-btn"
-              type="button"
-              phx-click="clear_search"
-              aria-label="Effacer la recherche"
-              class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-            >
-              <.icon name="hero-x-mark" class="size-3.5" />
-            </button>
-          <% end %>
-        </form>
-
-        <span class="hidden md:inline shrink-0 text-xs font-medium text-zinc-500 whitespace-nowrap">
-          {visible_count(@filtered_sticker_ids)} sticker(s)
-        </span>
-
-        <%= if @selected_category != "all" or @search_query != "" do %>
-          <button
-            id="reset-filters-btn"
-            type="button"
-            phx-click="reset_filters"
-            title="Réinitialiser les filtres"
-            class="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-          >
-            <.icon name="hero-arrow-path" class="size-3.5" />
-            <span>Tout voir</span>
-          </button>
-        <% end %>
-
-        <!-- Sélecteur de densité de grille : 2, 3 ou 4 colonnes -->
-        <div
-          role="group"
-          aria-label="Nombre de colonnes"
-          class="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-zinc-100/90 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
-        >
-          <button
-            :for={density <- ~w(2 3 4)}
-            id={"grid-density-#{density}"}
-            type="button"
-            phx-click="set_grid_density"
-            phx-value-density={density}
-            title={"Affichage #{density} colonnes sur mobile"}
-            aria-pressed={to_string(@grid_density == density)}
-            class={[
-              "rounded-lg px-2 py-1 text-xs font-bold tabular-nums transition",
-              if(@grid_density == density,
-                do: "bg-zinc-900 text-white shadow-2xs dark:bg-white dark:text-zinc-900",
-                else:
-                  "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-              )
-            ]}
-          >
-            {density}
           </button>
         </div>
-      </div>
-    </div>
 
-    <!-- Layout principal : Éditeur ou Galerie compacte + Colonne panier sticky (ou Tiroir sur mobile) -->
-    <div class="grid items-start gap-6 pb-24 lg:grid-cols-[minmax(0,1fr)_22rem] lg:pb-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
-      <div class="min-w-0 space-y-5">
-        <%= if @live_action == :customizer do %>
-          <CustomStickerEditor.editor
-            formats={@formats}
-            my_custom_stickers={@my_custom_stickers}
-            last_created_custom={@last_created_custom}
-            quantities={@quantities}
-          />
-        <% else %>
-          <CustomStickerEditor.my_creations_strip
-            my_custom_stickers={@my_custom_stickers}
-            quantities={@quantities}
-          />
-
-          <!-- Galerie compacte en vignettes cliquables -->
-          <div
-            id="sticker-gallery"
-            phx-update="stream"
-            class={["grid", grid_classes(@grid_density)]}
+        <!-- Recherche instantanée + compteur + sélecteur de colonnes 2 / 3 / 4 -->
+        <div class="mt-2.5 flex items-center gap-2">
+          <form
+            id="sticker-search-form"
+            phx-change="search"
+            phx-submit="search"
+            class="relative min-w-0 flex-1"
           >
-            <div
-              id="sticker-gallery-empty"
-              class="col-span-full hidden rounded-3xl border border-dashed border-zinc-300 px-6 py-14 text-center text-sm text-zinc-500 only:block dark:border-zinc-700"
-            >
-              <p>Aucun sticker ne correspond à cette sélection.</p>
-              <button
-                type="button"
-                phx-click="reset_filters"
-                class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900"
-              >
-                <.icon name="hero-arrow-path" class="size-3.5" />
-                <span>Réinitialiser les filtres</span>
-              </button>
-            </div>
-
-            <article :for={{dom_id, sticker} <- @streams.stickers} id={dom_id} class="min-w-0">
-              <% total_qty = total_sticker_quantity(@quantities, sticker.id) %>
-              <% thumb_url = Catalog.thumbnail_path(sticker.image_path) %>
-              <button
-                id={"sticker-tile-#{sticker.id}"}
-                type="button"
-                phx-click="open_sticker_modal"
-                phx-value-id={sticker.id}
-                class={[
-                  "group flex w-full flex-col overflow-hidden rounded-2xl border bg-white text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.97] dark:bg-zinc-900",
-                  if(total_qty > 0,
-                    do: "border-emerald-500/80 ring-2 ring-emerald-500/70 shadow-sm",
-                    else:
-                      "border-zinc-200/80 shadow-2xs hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
-                  )
-                ]}
-              >
-                <div class="vinyl-studio-bg relative flex aspect-square w-full items-center justify-center overflow-hidden p-2 sm:p-3">
-                  <%= if sticker.category != "general" do %>
-                    <span class={[
-                      "absolute left-1.5 top-1.5 z-10 inline-flex max-w-[60%] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow-2xs",
-                      if(category_protected?(@categories_by_slug, sticker.category),
-                        do: "bg-amber-500/95",
-                        else: "bg-indigo-600/90"
-                      )
-                    ]}>
-                      <span class="truncate">
-                        {category_name(@categories_by_slug, sticker.category)}
-                      </span>
-                    </span>
-                  <% end %>
-
-                  <%= if total_qty > 0 do %>
-                    <span
-                      id={"tile-qty-#{sticker.id}"}
-                      class="absolute right-1.5 top-1.5 z-10 inline-flex items-center rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs"
-                    >
-                      ×{total_qty}
-                    </span>
-                  <% end %>
-
-                  <% tile_auto_promos = auto_promos_for_sticker(@active_promotions, sticker) %>
-                  <% max_auto_pct = max_auto_discount_for_sticker(@active_promotions, sticker) %>
-                  <%= if max_auto_pct > 0 do %>
-                    <span class="absolute bottom-1.5 right-1.5 z-10 inline-flex items-center rounded-full bg-emerald-600/95 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white shadow-2xs">
-                      {if Enum.any?(tile_auto_promos, &(length(&1.tiers || []) > 1)),
-                        do: "jusqu'à -#{max_auto_pct}%",
-                        else: "-#{max_auto_pct}%"}
-                    </span>
-                  <% end %>
-
-                  <img
-                    src={thumb_url}
-                    onerror={"this.onerror=null;this.src='#{sticker.image_path}'"}
-                    alt={sticker.name}
-                    loading="lazy"
-                    decoding="async"
-                    class="max-h-full max-w-full object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-105"
-                  />
-                </div>
-
-                <div class="w-full px-2 py-1.5 sm:px-2.5 sm:py-2">
-                  <p
-                    class="truncate text-[11px] font-semibold leading-tight text-zinc-900 dark:text-zinc-100 sm:text-xs"
-                    title={sticker.name}
-                  >
-                    {sticker.name}
-                  </p>
-                  <p class="mt-0.5 truncate text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                    <%= if sticker.single_size_only do %>
-                      {Catalog.format_price_cents(sticker.unit_price_cents)} · {Formats.format_dimensions_label(
-                        sticker.width_mm,
-                        sticker.height_mm
-                      )}
-                    <% else %>
-                      dès {Catalog.format_price_cents(Formats.min_price_for_sticker(sticker))}
-                    <% end %>
-                  </p>
-                </div>
-              </button>
-            </article>
-          </div>
-        <% end %>
-      </div>
-
-      <!-- Backdrop mobile pour le tiroir panier -->
-      <div
-        :if={@mobile_cart_open}
-        id="mobile-cart-backdrop"
-        class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs lg:hidden"
-        phx-click="close_cart_drawer"
-        aria-hidden="true"
-      />
-
-      <!-- Panier & Validation unique : tiroir plein confort sur mobile, colonne fixe sur desktop -->
-      <aside
-        id="checkout-panel"
-        class={[
-          "border border-zinc-200/80 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900",
-          if(@mobile_cart_open,
-            do:
-              "fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-3xl shadow-2xl lg:static lg:inset-auto lg:z-auto lg:sticky lg:top-24 lg:max-h-none lg:rounded-3xl lg:shadow-sm",
-            else: "hidden lg:block lg:sticky lg:top-24 rounded-3xl shadow-sm"
-          )
-        ]}
-      >
-        <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 lg:hidden" />
-
-        <%= if @placed_order do %>
-          <div id="order-confirmation" class="space-y-4">
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                  <.icon name="hero-check-circle" class="size-6" />
-                </div>
-                <div>
-                  <h2 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                    Commande #{@placed_order.id} confirmée !
-                  </h2>
-                  <p class="text-xs text-emerald-700 dark:text-emerald-400">
-                    Un email récapitulatif a été envoyé à {@placed_order.customer_email}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                phx-click="close_cart_drawer"
-                aria-label="Fermer le tiroir"
-                class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 lg:hidden"
-              >
-                <.icon name="hero-x-mark" class="size-5" />
-              </button>
-            </div>
-
-            <p class="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-              Merci <strong class="text-zinc-900 dark:text-zinc-100">{@placed_order.customer_name}</strong>.
-              Ta commande d'un montant total de
-              <span class="font-bold text-zinc-900 dark:text-zinc-100">
-                {Catalog.format_price_cents(@placed_order.total_cents)}
-              </span>
-              est transmise à l'atelier. Tu recevras un nouveau mail dès que les stickers seront imprimés !
-            </p>
-
-            <!-- Encart Moyens de paiement possibles -->
-            <div
-              id="payment-methods-box"
-              class="rounded-2xl border border-zinc-200 bg-zinc-50/80 p-4 text-xs dark:border-zinc-800 dark:bg-zinc-800/50"
-            >
-              <h3 class="font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
-                Moyens de paiement possibles
-              </h3>
-              <ul class="mt-2.5 space-y-2 text-zinc-600 dark:text-zinc-300">
-                <li class="flex items-start gap-2">
-                  <.icon
-                    name="hero-banknotes"
-                    class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                  />
-                  <span>
-                    <strong class="text-zinc-900 dark:text-white">Cash (Espèces) :</strong>
-                    lors de la remise en main propre des stickers.
-                  </span>
-                </li>
-                <li class="flex items-start gap-2">
-                  <.icon
-                    name="hero-device-phone-mobile"
-                    class="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400"
-                  />
-                  <span>
-                    <strong class="text-zinc-900 dark:text-white">Wero :</strong>
-                    paiement mobile instantané
-                    <%= if is_binary(@payment_info.wero_phone) and String.trim(@payment_info.wero_phone) != "" do %>
-                      au
-                      <strong class="text-zinc-900 dark:text-white">{@payment_info.wero_phone}</strong>
-                    <% end %>
-                    (indique <em>Commande #{@placed_order.id}</em>).
-                  </span>
-                </li>
-                <li class="flex items-start gap-2">
-                  <.icon
-                    name="hero-building-library"
-                    class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                  />
-                  <span>
-                    <strong class="text-zinc-900 dark:text-white">Virement (RIB) :</strong>
-                    je t'envoie mon RIB moi-même sur simple demande.
-                  </span>
-                </li>
-              </ul>
-            </div>
-
-            <button
-              id="shop-again"
-              type="button"
-              phx-click="shop_again"
-              class="inline-flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-            >
-              Commander d'autres stickers
-            </button>
-          </div>
-        <% else %>
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <h2 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-                Panier
-              </h2>
-              <span class="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                {@cart_count} article(s)
-              </span>
-            </div>
-
-            <button
-              id="close-cart-drawer-btn"
-              type="button"
-              phx-click="close_cart_drawer"
-              aria-label="Fermer le panier"
-              class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 lg:hidden"
-            >
-              <.icon name="hero-x-mark" class="size-5" />
-            </button>
-          </div>
-          <p class="mt-1 text-xs text-zinc-500">
-            Pas de compte requis : tu recevras le récapitulatif et le suivi d'impression par mail.
-          </p>
-
-          <ul id="cart-lines" class="mt-4 max-h-60 space-y-2.5 overflow-y-auto pr-1">
-            <li
-              :if={@cart_lines == []}
-              id="cart-empty"
-              class="rounded-2xl bg-zinc-50 px-3.5 py-5 text-center text-sm text-zinc-500 dark:bg-zinc-800/60"
-            >
-              Ton panier est vide. Touche un sticker pour l'ajouter !
-            </li>
-            <li
-              :for={line <- @cart_lines}
-              id={"cart-line-#{line.sticker.id}-#{line.format.id}"}
-              class="flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-100 bg-zinc-50/70 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-800/40"
-            >
-              <img
-                src={Catalog.thumbnail_path(line.sticker.image_path)}
-                onerror={"this.onerror=null;this.src='#{line.sticker.image_path}'"}
-                alt={line.sticker.name}
-                loading="lazy"
-                decoding="async"
-                class="size-10 shrink-0 rounded-xl bg-white p-1 object-contain shadow-2xs dark:bg-zinc-900"
-              />
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                  {line.sticker.name}
-                </p>
-                <p class="truncate text-[11px] text-zinc-500">
-                  {Map.get(line.format, :short_label, line.format.label)} ({line.format.dimensions_label})
-                  <%= if line.discount_percent > 0 do %>
-                    <span class="ml-1 inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      -{line.discount_percent}%
-                    </span>
-                  <% end %>
-                </p>
-                <div class="mt-1 flex items-center gap-1.5">
-                  <button
-                    id={"cart-dec-#{line.sticker.id}-#{line.format.id}"}
-                    type="button"
-                    phx-click="dec"
-                    phx-value-id={line.sticker.id}
-                    phx-value-format={line.format.id}
-                    class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                    aria-label="Moins"
-                  >
-                    <.icon name="hero-minus" class="size-3" />
-                  </button>
-                  <span class="min-w-4 text-center text-xs font-semibold tabular-nums">
-                    {line.quantity}
-                  </span>
-                  <button
-                    id={"cart-inc-#{line.sticker.id}-#{line.format.id}"}
-                    type="button"
-                    phx-click="inc"
-                    phx-value-id={line.sticker.id}
-                    phx-value-format={line.format.id}
-                    class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
-                    aria-label="Plus"
-                  >
-                    <.icon name="hero-plus" class="size-3" />
-                  </button>
-                </div>
-              </div>
-              <div class="shrink-0 text-right">
-                <button
-                  id={"cart-remove-#{line.sticker.id}-#{line.format.id}"}
-                  type="button"
-                  phx-click="remove_line"
-                  phx-value-id={line.sticker.id}
-                  phx-value-format={line.format.id}
-                  class="mb-1 inline-flex rounded-md p-0.5 text-zinc-400 hover:text-rose-500"
-                  title="Retirer du panier"
-                  aria-label="Retirer du panier"
-                >
-                  <.icon name="hero-x-mark" class="size-3.5" />
-                </button>
-                <%= if line.discount_percent > 0 do %>
-                  <span class="block text-[10px] tabular-nums text-zinc-400 line-through">
-                    {Catalog.format_price_cents(line.line_subtotal_cents)}
-                  </span>
-                  <span class="block text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                    {Catalog.format_price_cents(line.line_total_cents)}
-                  </span>
-                <% else %>
-                  <span class="block text-xs font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-                    {Catalog.format_price_cents(line.line_total_cents)}
-                  </span>
-                <% end %>
-              </div>
-            </li>
-          </ul>
-
-          <%= if @cart_upsell_hints != [] do %>
-            <div
-              id="promo-upsell-banner"
-              class="mt-3 space-y-1 rounded-2xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
-            >
-              <p :for={hint <- @cart_upsell_hints} class="flex items-center gap-1.5 font-medium">
-                <.icon
-                  name="hero-sparkles"
-                  class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                />
-                <span>
-                  Ajoute encore <strong>{hint.missing_qty}</strong>
-                  sticker(s) <strong>{promo_scope_hint(hint.promo)}</strong>
-                  pour passer à <strong>-{hint.next_discount_percent}%</strong>
-                  !
-                </span>
-              </p>
-            </div>
-          <% end %>
-
-          <!-- Code promo -->
-          <div class="mt-3 space-y-1.5 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
-            <%= if @applied_promo_code do %>
-              <div
-                id="applied-promo-badge"
-                class="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/50"
-              >
-                <span class="inline-flex items-center gap-1.5 font-bold text-emerald-800 dark:text-emerald-300">
-                  <.icon name="hero-ticket" class="size-3.5" />
-                  <span>Code {@applied_promo_code}</span>
-                </span>
-                <button
-                  id="remove-promo-btn"
-                  type="button"
-                  phx-click="remove_promo_code"
-                  aria-label="Retirer le code promo"
-                  class="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
-                >
-                  <span>Retirer</span>
-                  <.icon name="hero-x-mark" class="size-3" />
-                </button>
-              </div>
-            <% end %>
-
-            <form
-              id="promo-code-form"
-              phx-submit="apply_promo_code"
-              class="flex items-center gap-1.5"
-            >
-              <input
-                id="promo-code-input"
-                type="text"
-                name="code"
-                value={@promo_code_input}
-                placeholder="Code promo (ex: MILITANT)..."
-                class="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-1.5 text-xs uppercase text-zinc-900 placeholder:normal-case placeholder-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100"
-              />
-              <button
-                id="apply-promo-btn"
-                type="submit"
-                class="shrink-0 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-              >
-                Appliquer
-              </button>
-            </form>
-
-            <%= if @promo_feedback do %>
-              <% {status, msg} = @promo_feedback %>
-              <p
-                id="promo-feedback"
-                class={[
-                  "text-[11px] font-medium",
-                  if(status == :ok,
-                    do: "text-emerald-700 dark:text-emerald-400",
-                    else: "text-rose-600 dark:text-rose-400"
-                  )
-                ]}
-              >
-                {msg}
-              </p>
-            <% end %>
-          </div>
-
-          <div class="mt-4 space-y-1.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            <%= if @cart_discount_cents > 0 do %>
-              <div class="flex items-baseline justify-between text-xs text-zinc-500">
-                <span>Sous-total</span>
-                <span id="checkout-subtotal" class="tabular-nums">
-                  {Catalog.format_price_cents(@cart_subtotal_cents)}
-                </span>
-              </div>
-              <div class="flex items-baseline justify-between text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                <span class="truncate pr-2">
-                  Réduction{if @cart_promo_label, do: " (#{@cart_promo_label})", else: ""}
-                </span>
-                <span id="checkout-discount" class="shrink-0 tabular-nums">
-                  -{Catalog.format_price_cents(@cart_discount_cents)}
-                </span>
-              </div>
-            <% end %>
-
-            <div class="flex items-baseline justify-between">
-              <span class="text-sm font-medium text-zinc-600 dark:text-zinc-400">Total</span>
-              <span
-                id="checkout-total"
-                class="text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
-              >
-                {Catalog.format_price_cents(@cart_total_cents)}
-              </span>
-            </div>
-          </div>
-
-          <.form
-            for={@form}
-            id="checkout-form"
-            phx-change="validate"
-            phx-submit="place_order"
-            class="mt-4 space-y-2"
-          >
-            <div class="grid grid-cols-2 gap-2">
-              <.input
-                field={@form[:first_name]}
-                type="text"
-                label="Prénom"
-                autocomplete="given-name"
-              />
-              <.input
-                field={@form[:last_name]}
-                type="text"
-                label="Nom"
-                autocomplete="family-name"
-              />
-            </div>
-            <.input
-              field={@form[:email]}
-              type="email"
-              label="Email (pour le récapitulatif)"
-              autocomplete="email"
+            <.icon
+              name="hero-magnifying-glass"
+              class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400"
             />
-
-            <.input
-              field={@form[:payment_method]}
-              type="select"
-              label="Moyen de paiement souhaité"
-              options={[
-                {"Cash (espèces à la remise)", "cash"},
-                {"Wero (paiement mobile)", "wero"},
-                {"Virement bancaire (m'envoyer le RIB)", "rib"}
-              ]}
-            />
-
-            <.input
-              field={@form[:notes]}
+            <input
+              id="sticker-search-input"
               type="text"
-              label="Note ou commentaire (optionnel)"
-              placeholder="Ex: dispo jeudi, précision..."
+              name="query"
+              value={@search_query}
+              placeholder="Rechercher un sticker ou un #tag..."
+              phx-debounce="150"
+              class="w-full rounded-xl border border-zinc-200 bg-white py-1.5 pl-9 pr-8 text-xs text-zinc-900 placeholder-zinc-400 shadow-2xs focus:border-zinc-900 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-400 sm:text-sm"
             />
+            <%= if @search_query != "" do %>
+              <button
+                id="clear-search-btn"
+                type="button"
+                phx-click="clear_search"
+                aria-label="Effacer la recherche"
+                class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+              >
+                <.icon name="hero-x-mark" class="size-3.5" />
+              </button>
+            <% end %>
+          </form>
 
-            <button
-              id="checkout-submit"
-              type="submit"
-              disabled={@cart_count == 0}
-              phx-disable-with="Validation..."
-              class="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-            >
-              Valider la commande ({Catalog.format_price_cents(@cart_total_cents)})
-            </button>
-          </.form>
-        <% end %>
-      </aside>
-    </div>
-
-    <!-- Barre panier flottante en bas d'écran sur mobile -->
-    <div
-      :if={@cart_count > 0 and not @mobile_cart_open and is_nil(@active_sticker)}
-      class="fixed inset-x-4 bottom-4 z-40 lg:hidden"
-    >
-      <button
-        id="mobile-floating-cart"
-        type="button"
-        phx-click="open_cart_drawer"
-        class="flex w-full items-center justify-between rounded-2xl bg-zinc-900 px-4 py-3.5 text-sm font-semibold text-white shadow-xl ring-1 ring-white/10 transition active:scale-[0.98] dark:bg-white dark:text-zinc-900"
-      >
-        <span class="inline-flex items-center gap-2">
-          <.icon name="hero-shopping-bag" class="size-4 text-emerald-400 dark:text-emerald-600" />
-          <span>{@cart_count} article(s)</span>
-          <span class="opacity-50">·</span>
-          <span class="font-bold tabular-nums">
-            {Catalog.format_price_cents(@cart_total_cents)}
+          <span class="hidden md:inline shrink-0 text-xs font-medium text-zinc-500 whitespace-nowrap">
+            {visible_count(@filtered_sticker_ids)} sticker(s)
           </span>
-        </span>
-        <span class="inline-flex items-center gap-1 text-xs font-bold">
-          <span>Commander</span>
-          <.icon name="hero-arrow-right" class="size-3.5" />
-        </span>
-      </button>
-    </div>
 
-    <!-- Popup de commande tactile d'un sticker (Bottom Sheet mobile / Modale desktop) -->
-    <%= if @active_sticker do %>
-      <% sticker = @active_sticker %>
-      <% sticker_formats = Formats.for_sticker(sticker) %>
-      <% cur_format =
-        Formats.get_for_sticker(sticker, selected_format(@selected_formats, sticker.id)) %>
-      <% cur_format_id = cur_format.id %>
-      <% cur_price = Formats.price_for_sticker(sticker, cur_format_id) %>
-      <% cur_qty = quantity(@quantities, sticker.id, cur_format_id) %>
-      <% custom_bounds = Formats.custom_bounds_for_sticker(sticker) %>
-      <% cur_custom_mm = Map.get(@custom_sizes, sticker.id, custom_bounds.default_mm) %>
-      <% custom_preview_fmt = Formats.custom_format_for_sticker(sticker, cur_custom_mm) %>
-      <% custom_preview_price = Formats.price_for_sticker(sticker, custom_preview_fmt.id) %>
-      <% is_custom_selected = Formats.custom_format_id?(cur_format_id) %>
-      <div
-        id="sticker-order-modal-wrapper"
-        class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-      >
-        <div
-          id="sticker-order-backdrop"
-          class="fixed inset-0 bg-black/65 backdrop-blur-xs transition-opacity"
-          phx-click="close_sticker_modal"
-          aria-hidden="true"
-        />
-
-        <div
-          id="sticker-order-modal"
-          phx-window-keydown="modal_keydown"
-          class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-md sm:rounded-3xl sm:p-6"
-        >
-          <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 sm:hidden" />
-
-          <div class="flex items-center justify-between gap-2 pb-3">
-            <div class="flex items-center gap-2">
-              <%= if sticker.category != "general" do %>
-                <span class={[
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white",
-                  if(category_protected?(@categories_by_slug, sticker.category),
-                    do: "bg-amber-500",
-                    else: "bg-indigo-600"
-                  )
-                ]}>
-                  {category_name(@categories_by_slug, sticker.category)}
-                </span>
-              <% end %>
-              <span
-                id={"sticker-dimensions-#{sticker.id}"}
-                class="inline-flex items-center rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-              >
-                {cur_format.dimensions_label}
-              </span>
-            </div>
-
-            <div class="flex items-center gap-1">
-              <button
-                :if={share_path_for_sticker(sticker, @active_custom_sticker)}
-                id="share-sticker-btn"
-                type="button"
-                phx-hook=".ShareStickerLink"
-                data-share-path={share_path_for_sticker(sticker, @active_custom_sticker)}
-                data-share-title={sticker.name}
-                aria-label="Partager ce sticker"
-                class="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 active:scale-95 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-              >
-                <.icon name="hero-share" class="size-4" />
-                <span data-share-label>Partager</span>
-              </button>
-
-              <button
-                id="close-sticker-modal-btn"
-                type="button"
-                phx-click="close_sticker_modal"
-                aria-label="Fermer"
-                class="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              >
-                <.icon name="hero-x-mark" class="size-5" />
-              </button>
-            </div>
-          </div>
-
-          <script :type={Phoenix.LiveView.ColocatedHook} name=".ShareStickerLink">
-            export default {
-              mounted() {
-                this.onClick = async () => {
-                  const rel = this.el.dataset.sharePath;
-                  if (!rel) return;
-                  const url = `${window.location.origin}${rel}`;
-                  const title = this.el.dataset.shareTitle || "Sticker";
-                  const labelEl = this.el.querySelector("[data-share-label]");
-                  const flash = (txt) => {
-                    if (!labelEl) return;
-                    const prev = labelEl.dataset.original || labelEl.textContent;
-                    labelEl.dataset.original = prev;
-                    labelEl.textContent = txt;
-                    setTimeout(() => { labelEl.textContent = prev; }, 1800);
-                  };
-
-                  const isTouch = matchMedia("(pointer: coarse)").matches;
-                  if (isTouch && navigator.share) {
-                    try {
-                      await navigator.share({ title, url });
-                      return;
-                    } catch (e) {
-                      if (e && e.name === "AbortError") return;
-                    }
-                  }
-
-                  try {
-                    await navigator.clipboard.writeText(url);
-                    flash("Lien copié ✓");
-                  } catch (_e) {
-                    flash(rel);
-                  }
-                };
-                this.el.addEventListener("click", this.onClick);
-              },
-              destroyed() {
-                if (this.onClick) this.el.removeEventListener("click", this.onClick);
-              }
-            };
-          </script>
-
-          <!-- Visuel HD avec flèches précédent/suivant -->
-          <div class="relative flex items-center justify-center">
-            <%= if not Map.get(sticker, :custom, false) and length(@filtered_sticker_ids) > 1 do %>
-              <button
-                id="modal-prev-sticker"
-                type="button"
-                phx-click="navigate_sticker"
-                phx-value-dir="prev"
-                aria-label="Sticker précédent"
-                class="absolute left-0 z-10 flex size-9 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-800/95 dark:text-zinc-200"
-              >
-                <.icon name="hero-chevron-left" class="size-4" />
-              </button>
-            <% end %>
-
-            <div class="vinyl-studio-bg mx-11 flex h-52 w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-100 p-3 dark:border-zinc-800 sm:h-56">
-              <%= case @preview_scale_mode do %>
-                <% "iphone" -> %>
-                  <% geo =
-                    preview_scale_geometry("iphone", cur_format.width_mm, cur_format.height_mm) %>
-                  <div
-                    id="scale-preview-iphone"
-                    class="relative flex flex-col items-center justify-center"
-                  >
-                    <div
-                      class="relative flex items-center justify-center rounded-[18px] border-2 border-zinc-700/80 bg-zinc-800 shadow-lg transition-all duration-300 ease-out dark:border-zinc-500 dark:bg-zinc-950"
-                      style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
-                    >
-                      <%!-- Bloc caméra iPhone --%>
-                      <div class="pointer-events-none absolute left-1.5 top-1.5 flex flex-col gap-0.5 rounded-md bg-zinc-900/90 p-1 ring-1 ring-white/10">
-                        <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
-                        <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
-                      </div>
-                      <img
-                        id="scale-preview-sticker"
-                        src={sticker.image_path}
-                        alt={sticker.name}
-                        class="relative z-10 object-contain drop-shadow-md transition-all duration-300 ease-out"
-                        style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
-                      />
-                    </div>
-                    <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
-                      {geo.ref_label} · Sticker {cur_format.dimensions_label}
-                    </span>
-                  </div>
-                <% "a4" -> %>
-                  <% geo = preview_scale_geometry("a4", cur_format.width_mm, cur_format.height_mm) %>
-                  <div
-                    id="scale-preview-a4"
-                    class="relative flex flex-col items-center justify-center"
-                  >
-                    <div
-                      class="relative flex items-center justify-center rounded-sm border border-zinc-300 bg-white shadow-md transition-all duration-300 ease-out dark:border-zinc-600 dark:bg-zinc-100"
-                      style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
-                    >
-                      <img
-                        id="scale-preview-sticker"
-                        src={sticker.image_path}
-                        alt={sticker.name}
-                        class="relative z-10 object-contain drop-shadow-sm transition-all duration-300 ease-out"
-                        style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
-                      />
-                    </div>
-                    <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
-                      {geo.ref_label} · Sticker {cur_format.dimensions_label}
-                    </span>
-                  </div>
-                <% _ -> %>
-                  <img
-                    id="preview-hd-image"
-                    src={sticker.image_path}
-                    alt={sticker.name}
-                    class="max-h-44 max-w-full object-contain drop-shadow-md sm:max-h-48"
-                  />
-              <% end %>
-            </div>
-
-            <%= if not Map.get(sticker, :custom, false) and length(@filtered_sticker_ids) > 1 do %>
-              <button
-                id="modal-next-sticker"
-                type="button"
-                phx-click="navigate_sticker"
-                phx-value-dir="next"
-                aria-label="Sticker suivant"
-                class="absolute right-0 z-10 flex size-9 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-800/95 dark:text-zinc-200"
-              >
-                <.icon name="hero-chevron-right" class="size-4" />
-              </button>
-            <% end %>
-          </div>
-
-          <!-- Sélecteur de mode d'aperçu : HD / vs iPhone / vs A4 -->
-          <div class="mt-2.5 flex justify-center">
-            <div
-              role="group"
-              aria-label="Mode d'aperçu"
-              class="inline-flex items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 text-[11px] font-semibold dark:border-zinc-700 dark:bg-zinc-800"
+          <%= if @selected_category != "all" or @search_query != "" do %>
+            <button
+              id="reset-filters-btn"
+              type="button"
+              phx-click="reset_filters"
+              title="Réinitialiser les filtres"
+              class="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
             >
-              <button
-                :for={
-                  {mode, label, icon_name} <- [
-                    {"hd", "Aperçu HD", "hero-magnifying-glass-plus"},
-                    {"iphone", "vs iPhone", "hero-device-phone-mobile"},
-                    {"a4", "vs A4", "hero-document"}
-                  ]
-                }
-                id={"preview-mode-#{mode}"}
-                type="button"
-                phx-click="set_preview_scale_mode"
-                phx-value-mode={mode}
-                aria-pressed={to_string(@preview_scale_mode == mode)}
-                class={[
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition active:scale-95",
-                  if(@preview_scale_mode == mode,
-                    do: "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-900 dark:text-white",
-                    else:
-                      "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  )
-                ]}
-              >
-                <.icon name={icon_name} class="size-3.5" />
-                <span>{label}</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Nom & Prix du format sélectionné -->
-          <div class="mt-4 text-center">
-            <h3 class="truncate text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-              {sticker.name}
-            </h3>
-            <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
-              <span
-                id={"sticker-price-#{sticker.id}"}
-                class="font-bold tabular-nums text-zinc-900 dark:text-zinc-100"
-              >
-                {Catalog.format_price_cents(cur_price)}
-              </span>
-              <span class="text-xs">/ pièce</span>
-            </p>
-
-            <%= if (sticker.tags || []) != [] do %>
-              <div class="mt-2 flex flex-wrap items-center justify-center gap-1">
-                <span
-                  :for={tag <- sticker.tags}
-                  class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
-                >
-                  #{tag}
-                </span>
-              </div>
-            <% end %>
-          </div>
-
-          <% modal_auto_promos = auto_promos_for_sticker(@active_promotions, sticker) %>
-          <%= if modal_auto_promos != [] do %>
-            <div
-              id="sticker-promo-tiers"
-              class="mt-3 space-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/35"
-            >
-              <%= for promo <- modal_auto_promos do %>
-                <% eligible_qty = Map.get(@eligible_qty_by_promo_id, promo.id, 0) %>
-                <% active_t = Promotion.active_tier(promo, eligible_qty) %>
-                <div class="space-y-1.5">
-                  <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <span class="inline-flex items-center gap-1 font-bold text-emerald-900 dark:text-emerald-200">
-                      <.icon
-                        name="hero-tag"
-                        class="size-3.5 text-emerald-600 dark:text-emerald-400"
-                      />
-                      <span>{promo.name}</span>
-                    </span>
-                    <span class="tabular-nums font-medium text-emerald-700 dark:text-emerald-300">
-                      {eligible_qty} au panier{if promo.scope_type == "tag",
-                        do: " (cumul ##{promo.target_tag})",
-                        else: ""}
-                    </span>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">
-                    <%= for tier <- promo.tiers do %>
-                      <% unlocked = active_t && active_t["min_qty"] == tier["min_qty"] %>
-                      <span class={[
-                        "rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums transition",
-                        if(unlocked,
-                          do: "bg-emerald-600 text-white shadow-2xs",
-                          else:
-                            "border border-emerald-200 bg-white text-emerald-800 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-300"
-                        )
-                      ]}>
-                        {tier["min_qty"]}+ : -{tier["discount_percent"]}%
-                      </span>
-                    <% end %>
-                  </div>
-                </div>
-              <% end %>
-            </div>
+              <.icon name="hero-arrow-path" class="size-3.5" />
+              <span>Tout voir</span>
+            </button>
           <% end %>
 
-          <!-- Sélecteur de format (déclinaison proportionnelle ou taille unique) -->
-          <%= if length(sticker_formats) > 1 do %>
-            <div class="mt-4 space-y-1.5">
-              <span class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-                Choisir la taille
-              </span>
-              <div class="grid grid-cols-2 gap-2">
-                <%= for format <- sticker_formats do %>
-                  <% fmt_qty = quantity(@quantities, sticker.id, format.id) %>
-                  <% fmt_price = Formats.price_for(sticker.unit_price_cents, format.id) %>
-                  <% is_selected = cur_format_id == format.id %>
-                  <button
-                    id={"sticker-#{sticker.id}-format-#{format.id}"}
-                    type="button"
-                    phx-click="select_format"
-                    phx-value-id={sticker.id}
-                    phx-value-format={format.id}
-                    class={[
-                      "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
-                      if(is_selected,
-                        do:
-                          "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
-                        else:
-                          "border-zinc-200 bg-zinc-50/90 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                      )
-                    ]}
-                  >
-                    <div class="flex w-full items-center justify-between gap-1">
-                      <span class="truncate text-xs font-semibold leading-tight">
-                        {Map.get(format, :short_label, format.label)}
-                      </span>
-                      <%= if fmt_qty > 0 do %>
-                        <span class="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">
-                          ×{fmt_qty}
-                        </span>
-                      <% end %>
-                    </div>
-                    <span class={[
-                      "mt-0.5 truncate text-[11px] leading-tight tabular-nums",
-                      if(is_selected,
-                        do: "text-zinc-300 dark:text-zinc-600",
-                        else: "text-zinc-500 dark:text-zinc-400"
-                      )
-                    ]}>
-                      {format.dimensions_label} · {Catalog.format_price_cents(fmt_price)}
-                    </span>
-                  </button>
-                <% end %>
+          <!-- Sélecteur de densité de grille : 2, 3 ou 4 colonnes -->
+          <div
+            role="group"
+            aria-label="Nombre de colonnes"
+            class="inline-flex shrink-0 items-center rounded-xl border border-zinc-200 bg-zinc-100/90 p-0.5 dark:border-zinc-700 dark:bg-zinc-800"
+          >
+            <button
+              :for={density <- ~w(2 3 4)}
+              id={"grid-density-#{density}"}
+              type="button"
+              phx-click="set_grid_density"
+              phx-value-density={density}
+              title={"Affichage #{density} colonnes sur mobile"}
+              aria-pressed={to_string(@grid_density == density)}
+              class={[
+                "rounded-lg px-2 py-1 text-xs font-bold tabular-nums transition",
+                if(@grid_density == density,
+                  do: "bg-zinc-900 text-white shadow-2xs dark:bg-white dark:text-zinc-900",
+                  else:
+                    "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                )
+              ]}
+            >
+              {density}
+            </button>
+          </div>
+        </div>
+      </div>
 
+      <!-- Layout principal : Éditeur ou Galerie compacte + Colonne panier sticky (ou Tiroir sur mobile) -->
+      <div class="grid items-start gap-6 pb-24 lg:grid-cols-[minmax(0,1fr)_22rem] lg:pb-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div class="min-w-0 space-y-5">
+          <%= if @live_action == :customizer do %>
+            <CustomStickerEditor.editor
+              formats={@formats}
+              my_custom_stickers={@my_custom_stickers}
+              last_created_custom={@last_created_custom}
+              quantities={@quantities}
+            />
+          <% else %>
+            <CustomStickerEditor.my_creations_strip
+              my_custom_stickers={@my_custom_stickers}
+              quantities={@quantities}
+            />
+
+            <!-- Galerie compacte en vignettes cliquables -->
+            <div
+              id="sticker-gallery"
+              phx-update="stream"
+              class={["grid", grid_classes(@grid_density)]}
+            >
+              <div
+                id="sticker-gallery-empty"
+                class="col-span-full hidden rounded-3xl border border-dashed border-zinc-300 px-6 py-14 text-center text-sm text-zinc-500 only:block dark:border-zinc-700"
+              >
+                <p>Aucun sticker ne correspond à cette sélection.</p>
                 <button
-                  id={"sticker-#{sticker.id}-format-custom"}
                   type="button"
-                  phx-click="select_custom_size_mode"
+                  phx-click="reset_filters"
+                  class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900"
+                >
+                  <.icon name="hero-arrow-path" class="size-3.5" />
+                  <span>Réinitialiser les filtres</span>
+                </button>
+              </div>
+
+              <article :for={{dom_id, sticker} <- @streams.stickers} id={dom_id} class="min-w-0">
+                <% total_qty = total_sticker_quantity(@quantities, sticker.id) %>
+                <% thumb_url = Catalog.thumbnail_path(sticker.image_path) %>
+                <button
+                  id={"sticker-tile-#{sticker.id}"}
+                  type="button"
+                  phx-click="open_sticker_modal"
                   phx-value-id={sticker.id}
                   class={[
-                    "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
-                    if(is_custom_selected,
-                      do:
-                        "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+                    "group flex w-full flex-col overflow-hidden rounded-2xl border bg-white text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.97] dark:bg-zinc-900",
+                    if(total_qty > 0,
+                      do: "border-emerald-500/80 ring-2 ring-emerald-500/70 shadow-sm",
                       else:
-                        "border-zinc-200 bg-zinc-50/90 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        "border-zinc-200/80 shadow-2xs hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
                     )
                   ]}
                 >
-                  <div class="flex w-full items-center justify-between gap-1">
-                    <span class="truncate text-xs font-semibold leading-tight">
-                      Sur-mesure
-                    </span>
-                    <%= if is_custom_selected and cur_qty > 0 do %>
-                      <span class="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">
-                        ×{cur_qty}
+                  <div class="vinyl-studio-bg relative flex aspect-square w-full items-center justify-center overflow-hidden p-2 sm:p-3">
+                    <%= if sticker.category != "general" do %>
+                      <span class={[
+                        "absolute left-1.5 top-1.5 z-10 inline-flex max-w-[60%] items-center gap-0.5 truncate rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow-2xs",
+                        if(category_protected?(@categories_by_slug, sticker.category),
+                          do: "bg-amber-500/95",
+                          else: "bg-indigo-600/90"
+                        )
+                      ]}>
+                        <span class="truncate">
+                          {category_name(@categories_by_slug, sticker.category)}
+                        </span>
                       </span>
                     <% end %>
-                  </div>
-                  <span class={[
-                    "mt-0.5 truncate text-[11px] leading-tight tabular-nums",
-                    if(is_custom_selected,
-                      do: "text-zinc-300 dark:text-zinc-600",
-                      else: "text-zinc-500 dark:text-zinc-400"
-                    )
-                  ]}>
-                    {custom_preview_fmt.dimensions_label} · {Catalog.format_price_cents(
-                      custom_preview_price
-                    )}
-                  </span>
-                </button>
-              </div>
 
-              <div
-                :if={is_custom_selected}
-                id={"custom-size-panel-#{sticker.id}"}
-                class="mt-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/90 p-3 dark:border-zinc-800 dark:bg-zinc-800/60"
-              >
-                <form
-                  id={"custom-size-form-#{sticker.id}"}
-                  phx-change="set_custom_size"
-                  class="space-y-2"
-                >
-                  <input type="hidden" name="sticker_id" value={sticker.id} />
-                  <div class="flex items-center justify-between gap-2 text-xs">
-                    <span class="font-semibold text-zinc-700 dark:text-zinc-200">
-                      Taille sur-mesure
-                    </span>
-                    <span class="font-mono font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-                      {cur_format.dimensions_label} · {Catalog.format_price_cents(cur_price)}
-                    </span>
+                    <%= if total_qty > 0 do %>
+                      <span
+                        id={"tile-qty-#{sticker.id}"}
+                        class="absolute right-1.5 top-1.5 z-10 inline-flex items-center rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs"
+                      >
+                        ×{total_qty}
+                      </span>
+                    <% end %>
+
+                    <% tile_auto_promos = auto_promos_for_sticker(@active_promotions, sticker) %>
+                    <% max_auto_pct = max_auto_discount_for_sticker(@active_promotions, sticker) %>
+                    <%= if max_auto_pct > 0 do %>
+                      <span class="absolute bottom-1.5 right-1.5 z-10 inline-flex items-center rounded-full bg-emerald-600/95 px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white shadow-2xs">
+                        {if Enum.any?(tile_auto_promos, &(length(&1.tiers || []) > 1)),
+                          do: "jusqu'à -#{max_auto_pct}%",
+                          else: "-#{max_auto_pct}%"}
+                      </span>
+                    <% end %>
+
+                    <img
+                      src={thumb_url}
+                      onerror={"this.onerror=null;this.src='#{sticker.image_path}'"}
+                      alt={sticker.name}
+                      loading="lazy"
+                      decoding="async"
+                      class="max-h-full max-w-full object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-105"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    name="size_mm"
-                    min={custom_bounds.min_mm}
-                    max={custom_bounds.max_mm}
-                    step="5"
-                    value={cur_custom_mm}
-                    aria-label="Taille personnalisée en millimètres"
-                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
-                  />
-                  <div class="flex justify-between text-[10px] font-medium tabular-nums text-zinc-400">
-                    <span>{div(custom_bounds.min_mm, 10)} cm (min 0,15 €)</span>
-                    <span>{div(custom_bounds.max_mm, 10)} cm max</span>
+
+                  <div class="w-full px-2 py-1.5 sm:px-2.5 sm:py-2">
+                    <p
+                      class="truncate text-[11px] font-semibold leading-tight text-zinc-900 dark:text-zinc-100 sm:text-xs"
+                      title={sticker.name}
+                    >
+                      {sticker.name}
+                    </p>
+                    <p class="mt-0.5 truncate text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                      <%= if sticker.single_size_only do %>
+                        {Catalog.format_price_cents(sticker.unit_price_cents)} · {Formats.format_dimensions_label(
+                          sticker.width_mm,
+                          sticker.height_mm
+                        )}
+                      <% else %>
+                        dès {Catalog.format_price_cents(Formats.min_price_for_sticker(sticker))}
+                      <% end %>
+                    </p>
                   </div>
-                </form>
-              </div>
-            </div>
-          <% else %>
-            <div class="mt-4 flex justify-center">
-              <span
-                id={"sticker-single-size-#{sticker.id}"}
-                class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-1.5 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-              >
-                <.icon name="hero-arrows-pointing-out" class="size-3.5 text-zinc-500" />
-                <span>Taille unique · {cur_format.dimensions_label}</span>
-              </span>
+                </button>
+              </article>
             </div>
           <% end %>
+        </div>
 
-          <!-- Contrôle de quantité tactile + Actions rapides -->
-          <div id="modal-qty-controls" phx-hook=".TactileStepper" class="relative mt-5">
-            <div
-              id="modal-qty-fx"
-              phx-update="ignore"
-              class="pointer-events-none absolute inset-0 overflow-visible"
-              aria-hidden="true"
-            >
-            </div>
+        <!-- Backdrop mobile pour le tiroir panier -->
+        <div
+          :if={@mobile_cart_open}
+          id="mobile-cart-backdrop"
+          class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs lg:hidden"
+          phx-click="close_cart_drawer"
+          aria-hidden="true"
+        />
 
-            <div class="flex items-center justify-center gap-5">
-              <button
-                id={"sticker-dec-#{sticker.id}"}
-                data-tactile="dec"
-                type="button"
-                phx-click="dec"
-                phx-value-id={sticker.id}
-                phx-value-format={cur_format_id}
-                disabled={cur_qty == 0}
-                aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
-                class="relative flex size-11 items-center justify-center overflow-visible rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition-transform duration-150 hover:scale-105 hover:border-zinc-400 hover:bg-zinc-50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-              >
-                <.icon name="hero-minus" class="size-4" />
-              </button>
+        <!-- Panier & Validation unique : tiroir plein confort sur mobile, colonne fixe sur desktop -->
+        <aside
+          id="checkout-panel"
+          class={[
+            "border border-zinc-200/80 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900",
+            if(@mobile_cart_open,
+              do:
+                "fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-3xl shadow-2xl lg:static lg:inset-auto lg:z-auto lg:sticky lg:top-24 lg:max-h-none lg:rounded-3xl lg:shadow-sm",
+              else: "hidden lg:block lg:sticky lg:top-24 rounded-3xl shadow-sm"
+            )
+          ]}
+        >
+          <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 lg:hidden" />
 
-              <span
-                id={"sticker-qty-#{sticker.id}"}
-                data-tactile-qty
-                class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
-              >
-                {cur_qty}
-              </span>
+          <%= if @placed_order do %>
+            <div id="order-confirmation" class="space-y-4">
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <div class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    <.icon name="hero-check-circle" class="size-6" />
+                  </div>
+                  <div>
+                    <h2 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                      Commande #{@placed_order.id} confirmée !
+                    </h2>
+                    <p class="text-xs text-emerald-700 dark:text-emerald-400">
+                      Un email récapitulatif a été envoyé à {@placed_order.customer_email}
+                    </p>
+                  </div>
+                </div>
 
-              <button
-                id={"sticker-inc-#{sticker.id}"}
-                data-tactile="inc"
-                type="button"
-                phx-click="inc"
-                phx-value-id={sticker.id}
-                phx-value-format={cur_format_id}
-                disabled={cur_qty >= 99}
-                aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
-                class="relative flex size-11 items-center justify-center overflow-visible rounded-full bg-zinc-900 text-white shadow-sm transition-transform duration-150 hover:scale-105 hover:bg-zinc-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
-                <.icon name="hero-plus" class="size-4" />
-              </button>
-            </div>
-
-            <div class="mt-5 space-y-2">
-              <%= if cur_qty == 0 do %>
                 <button
-                  id="modal-quick-add-btn"
-                  data-tactile="inc"
                   type="button"
-                  phx-click="inc"
-                  phx-value-id={sticker.id}
-                  phx-value-format={cur_format_id}
-                  class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.97] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  phx-click="close_cart_drawer"
+                  aria-label="Fermer le tiroir"
+                  class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 lg:hidden"
                 >
-                  <.icon name="hero-plus" class="size-4" />
-                  <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
+                  <.icon name="hero-x-mark" class="size-5" />
                 </button>
-              <% else %>
-                <p
-                  id="modal-line-subtotal"
-                  class="text-center text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
-                >
-                  ×{cur_qty} · {Catalog.format_price_cents(cur_qty * cur_price)} pour cette taille
+              </div>
+
+              <p class="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+                Merci <strong class="text-zinc-900 dark:text-zinc-100">{@placed_order.customer_name}</strong>.
+                Ta commande d'un montant total de
+                <span class="font-bold text-zinc-900 dark:text-zinc-100">
+                  {Catalog.format_price_cents(@placed_order.total_cents)}
+                </span>
+                est transmise à l'atelier. Tu recevras un nouveau mail dès que les stickers seront imprimés !
+              </p>
+
+              <!-- Encart Moyens de paiement possibles -->
+              <div
+                id="payment-methods-box"
+                class="rounded-2xl border border-zinc-200 bg-zinc-50/80 p-4 text-xs dark:border-zinc-800 dark:bg-zinc-800/50"
+              >
+                <h3 class="font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
+                  Moyens de paiement possibles
+                </h3>
+                <ul class="mt-2.5 space-y-2 text-zinc-600 dark:text-zinc-300">
+                  <li class="flex items-start gap-2">
+                    <.icon
+                      name="hero-banknotes"
+                      class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    />
+                    <span>
+                      <strong class="text-zinc-900 dark:text-white">Cash (Espèces) :</strong>
+                      lors de la remise en main propre des stickers.
+                    </span>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <.icon
+                      name="hero-device-phone-mobile"
+                      class="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400"
+                    />
+                    <span>
+                      <strong class="text-zinc-900 dark:text-white">Wero :</strong>
+                      paiement mobile instantané
+                      <%= if is_binary(@payment_info.wero_phone) and String.trim(@payment_info.wero_phone) != "" do %>
+                        au
+                        <strong class="text-zinc-900 dark:text-white">{@payment_info.wero_phone}</strong>
+                      <% end %>
+                      (indique <em>Commande #{@placed_order.id}</em>).
+                    </span>
+                  </li>
+                  <li class="flex items-start gap-2">
+                    <.icon
+                      name="hero-building-library"
+                      class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                    />
+                    <span>
+                      <strong class="text-zinc-900 dark:text-white">Virement (RIB) :</strong>
+                      je t'envoie mon RIB moi-même sur simple demande.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <button
+                id="shop-again"
+                type="button"
+                phx-click="shop_again"
+                class="inline-flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                Commander d'autres stickers
+              </button>
+            </div>
+          <% else %>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                  Panier
+                </h2>
+                <span class="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                  {@cart_count} article(s)
+                </span>
+              </div>
+
+              <button
+                id="close-cart-drawer-btn"
+                type="button"
+                phx-click="close_cart_drawer"
+                aria-label="Fermer le panier"
+                class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 lg:hidden"
+              >
+                <.icon name="hero-x-mark" class="size-5" />
+              </button>
+            </div>
+            <p class="mt-1 text-xs text-zinc-500">
+              Pas de compte requis : tu recevras le récapitulatif et le suivi d'impression par mail.
+            </p>
+
+            <ul id="cart-lines" class="mt-4 max-h-60 space-y-2.5 overflow-y-auto pr-1">
+              <li
+                :if={@cart_lines == []}
+                id="cart-empty"
+                class="rounded-2xl bg-zinc-50 px-3.5 py-5 text-center text-sm text-zinc-500 dark:bg-zinc-800/60"
+              >
+                Ton panier est vide. Touche un sticker pour l'ajouter !
+              </li>
+              <li
+                :for={line <- @cart_lines}
+                id={"cart-line-#{line.sticker.id}-#{line.format.id}"}
+                class="flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-100 bg-zinc-50/70 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-800/40"
+              >
+                <img
+                  src={Catalog.thumbnail_path(line.sticker.image_path)}
+                  onerror={"this.onerror=null;this.src='#{line.sticker.image_path}'"}
+                  alt={line.sticker.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="size-10 shrink-0 rounded-xl bg-white p-1 object-contain shadow-2xs dark:bg-zinc-900"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                    {line.sticker.name}
+                  </p>
+                  <p class="truncate text-[11px] text-zinc-500">
+                    {Map.get(line.format, :short_label, line.format.label)} ({line.format.dimensions_label})
+                    <%= if line.discount_percent > 0 do %>
+                      <span class="ml-1 inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        -{line.discount_percent}%
+                      </span>
+                    <% end %>
+                  </p>
+                  <div class="mt-1 flex items-center gap-1.5">
+                    <button
+                      id={"cart-dec-#{line.sticker.id}-#{line.format.id}"}
+                      type="button"
+                      phx-click="dec"
+                      phx-value-id={line.sticker.id}
+                      phx-value-format={line.format.id}
+                      class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                      aria-label="Moins"
+                    >
+                      <.icon name="hero-minus" class="size-3" />
+                    </button>
+                    <span class="min-w-4 text-center text-xs font-semibold tabular-nums">
+                      {line.quantity}
+                    </span>
+                    <button
+                      id={"cart-inc-#{line.sticker.id}-#{line.format.id}"}
+                      type="button"
+                      phx-click="inc"
+                      phx-value-id={line.sticker.id}
+                      phx-value-format={line.format.id}
+                      class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                      aria-label="Plus"
+                    >
+                      <.icon name="hero-plus" class="size-3" />
+                    </button>
+                  </div>
+                </div>
+                <div class="shrink-0 text-right">
+                  <button
+                    id={"cart-remove-#{line.sticker.id}-#{line.format.id}"}
+                    type="button"
+                    phx-click="remove_line"
+                    phx-value-id={line.sticker.id}
+                    phx-value-format={line.format.id}
+                    class="mb-1 inline-flex rounded-md p-0.5 text-zinc-400 hover:text-rose-500"
+                    title="Retirer du panier"
+                    aria-label="Retirer du panier"
+                  >
+                    <.icon name="hero-x-mark" class="size-3.5" />
+                  </button>
+                  <%= if line.discount_percent > 0 do %>
+                    <span class="block text-[10px] tabular-nums text-zinc-400 line-through">
+                      {Catalog.format_price_cents(line.line_subtotal_cents)}
+                    </span>
+                    <span class="block text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {Catalog.format_price_cents(line.line_total_cents)}
+                    </span>
+                  <% else %>
+                    <span class="block text-xs font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                      {Catalog.format_price_cents(line.line_total_cents)}
+                    </span>
+                  <% end %>
+                </div>
+              </li>
+            </ul>
+
+            <%= if @cart_upsell_hints != [] do %>
+              <div
+                id="promo-upsell-banner"
+                class="mt-3 space-y-1 rounded-2xl border border-emerald-200/80 bg-emerald-50/80 px-3 py-2 text-[11px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                <p :for={hint <- @cart_upsell_hints} class="flex items-center gap-1.5 font-medium">
+                  <.icon
+                    name="hero-sparkles"
+                    class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                  />
+                  <span>
+                    Ajoute encore <strong>{hint.missing_qty}</strong>
+                    sticker(s) <strong>{promo_scope_hint(hint.promo)}</strong>
+                    pour passer à <strong>-{hint.next_discount_percent}%</strong>
+                    !
+                  </span>
                 </p>
-                <button
-                  id="modal-continue-btn"
-                  type="button"
-                  phx-click="close_sticker_modal"
-                  class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              </div>
+            <% end %>
+
+            <!-- Code promo -->
+            <div class="mt-3 space-y-1.5 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
+              <%= if @applied_promo_code do %>
+                <div
+                  id="applied-promo-badge"
+                  class="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/50"
                 >
-                  Continuer mes achats
-                </button>
+                  <span class="inline-flex items-center gap-1.5 font-bold text-emerald-800 dark:text-emerald-300">
+                    <.icon name="hero-ticket" class="size-3.5" />
+                    <span>Code {@applied_promo_code}</span>
+                  </span>
+                  <button
+                    id="remove-promo-btn"
+                    type="button"
+                    phx-click="remove_promo_code"
+                    aria-label="Retirer le code promo"
+                    class="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                  >
+                    <span>Retirer</span>
+                    <.icon name="hero-x-mark" class="size-3" />
+                  </button>
+                </div>
+              <% end %>
+
+              <form
+                id="promo-code-form"
+                phx-submit="apply_promo_code"
+                class="flex items-center gap-1.5"
+              >
+                <input
+                  id="promo-code-input"
+                  type="text"
+                  name="code"
+                  value={@promo_code_input}
+                  placeholder="Code promo (ex: MILITANT)..."
+                  class="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-1.5 text-xs uppercase text-zinc-900 placeholder:normal-case placeholder-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-100"
+                />
                 <button
-                  id="modal-view-cart-btn"
-                  type="button"
-                  phx-click="open_cart_drawer"
-                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 lg:hidden"
+                  id="apply-promo-btn"
+                  type="submit"
+                  class="shrink-0 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
                 >
-                  <.icon name="hero-shopping-bag" class="size-4" />
-                  <span>Voir le panier</span>
+                  Appliquer
                 </button>
+              </form>
+
+              <%= if @promo_feedback do %>
+                <% {status, msg} = @promo_feedback %>
+                <p
+                  id="promo-feedback"
+                  class={[
+                    "text-[11px] font-medium",
+                    if(status == :ok,
+                      do: "text-emerald-700 dark:text-emerald-400",
+                      else: "text-rose-600 dark:text-rose-400"
+                    )
+                  ]}
+                >
+                  {msg}
+                </p>
               <% end %>
             </div>
-          </div>
 
-          <script :type={Phoenix.LiveView.ColocatedHook} name=".TactileStepper">
-            export default {
-              mounted() {
-                this.pendingBumpAt = 0;
+            <div class="mt-4 space-y-1.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <%= if @cart_discount_cents > 0 do %>
+                <div class="flex items-baseline justify-between text-xs text-zinc-500">
+                  <span>Sous-total</span>
+                  <span id="checkout-subtotal" class="tabular-nums">
+                    {Catalog.format_price_cents(@cart_subtotal_cents)}
+                  </span>
+                </div>
+                <div class="flex items-baseline justify-between text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  <span class="truncate pr-2">
+                    Réduction{if @cart_promo_label, do: " (#{@cart_promo_label})", else: ""}
+                  </span>
+                  <span id="checkout-discount" class="shrink-0 tabular-nums">
+                    -{Catalog.format_price_cents(@cart_discount_cents)}
+                  </span>
+                </div>
+              <% end %>
 
-                this.pulseClass = (el, cls) => {
-                  if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-                  el.classList.remove(cls);
-                  void el.offsetWidth;
-                  el.classList.add(cls);
-                };
-
-                this.spawnDelta = (btn, action) => {
-                  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-                  const fxLayer = this.el.querySelector("#modal-qty-fx");
-                  if (!fxLayer) return;
-
-                  const hostRect = this.el.getBoundingClientRect();
-                  const btnRect = btn.getBoundingClientRect();
-                  const chip = document.createElement("span");
-                  chip.textContent = action === "inc" ? "+1" : "-1";
-                  chip.className = [
-                    "pointer-events-none absolute z-20 select-none rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums shadow-xs animate-float-delta",
-                    action === "inc"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-zinc-700 text-white dark:bg-zinc-200 dark:text-zinc-900"
-                  ].join(" ");
-                  chip.style.left = `${btnRect.left - hostRect.left + btnRect.width / 2}px`;
-                  chip.style.top = `${btnRect.top - hostRect.top - 4}px`;
-
-                  const cleanup = () => chip.remove();
-                  chip.addEventListener("animationend", cleanup, { once: true });
-                  setTimeout(cleanup, 500);
-                  fxLayer.appendChild(chip);
-                };
-
-                this.onClick = (e) => {
-                  const btn = e.target.closest("button[data-tactile]");
-                  if (!btn || btn.disabled) return;
-                  const action = btn.dataset.tactile;
-                  this.pendingBumpAt = performance.now();
-                  this.pulseClass(btn, "animate-tactile-pop");
-                  if (btn.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                    btn.animate(
-                      [
-                        { transform: "scale(1)" },
-                        { transform: "scale(0.84)" },
-                        { transform: "scale(1.1)" },
-                        { transform: "scale(1)" }
-                      ],
-                      { duration: 280, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
-                    );
-                  }
-                  this.pulseClass(this.el.querySelector("[data-tactile-qty]"), "animate-qty-bump");
-                  this.spawnDelta(btn, action);
-                };
-
-                this.el.addEventListener("click", this.onClick);
-              },
-
-              updated() {
-                if (this.pendingBumpAt && performance.now() - this.pendingBumpAt < 800) {
-                  this.pendingBumpAt = 0;
-                  const qtyEl = this.el.querySelector("[data-tactile-qty]");
-                  if (qtyEl && qtyEl.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                    qtyEl.animate(
-                      [
-                        { transform: "scale(1)" },
-                        { transform: "scale(1.32)" },
-                        { transform: "scale(1)" }
-                      ],
-                      { duration: 260, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
-                    );
-                  }
-                }
-              },
-
-              destroyed() {
-                if (this.onClick) {
-                  this.el.removeEventListener("click", this.onClick);
-                }
-              }
-            }
-          </script>
-
-          <div
-            :if={@active_custom_sticker}
-            id="custom-share-publish-box"
-            class="mt-4 space-y-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/30"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-bold text-indigo-950 dark:text-indigo-200">
-                Partager ou proposer à la boutique
-              </span>
-              <button
-                id="copy-custom-share-link"
-                type="button"
-                phx-hook=".CopyShareLink"
-                data-share-path={~p"/s/#{@active_custom_sticker.public_token}"}
-                class="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 active:scale-95 dark:border-indigo-700 dark:bg-zinc-900 dark:text-indigo-200"
-              >
-                <.icon name="hero-link" class="size-3.5" />
-                <span data-copy-label>Copier le lien de partage</span>
-              </button>
+              <div class="flex items-baseline justify-between">
+                <span class="text-sm font-medium text-zinc-600 dark:text-zinc-400">Total</span>
+                <span
+                  id="checkout-total"
+                  class="text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+                >
+                  {Catalog.format_price_cents(@cart_total_cents)}
+                </span>
+              </div>
             </div>
 
-            <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyShareLink">
+            <.form
+              for={@form}
+              id="checkout-form"
+              phx-change="validate"
+              phx-submit="place_order"
+              class="mt-4 space-y-2"
+            >
+              <div class="grid grid-cols-2 gap-2">
+                <.input
+                  field={@form[:first_name]}
+                  type="text"
+                  label="Prénom"
+                  autocomplete="given-name"
+                />
+                <.input
+                  field={@form[:last_name]}
+                  type="text"
+                  label="Nom"
+                  autocomplete="family-name"
+                />
+              </div>
+              <.input
+                field={@form[:email]}
+                type="email"
+                label="Email (pour le récapitulatif)"
+                autocomplete="email"
+              />
+
+              <.input
+                field={@form[:payment_method]}
+                type="select"
+                label="Moyen de paiement souhaité"
+                options={[
+                  {"Cash (espèces à la remise)", "cash"},
+                  {"Wero (paiement mobile)", "wero"},
+                  {"Virement bancaire (m'envoyer le RIB)", "rib"}
+                ]}
+              />
+
+              <.input
+                field={@form[:notes]}
+                type="text"
+                label="Note ou commentaire (optionnel)"
+                placeholder="Ex: dispo jeudi, précision..."
+              />
+
+              <button
+                id="checkout-submit"
+                type="submit"
+                disabled={@cart_count == 0}
+                phx-disable-with="Validation..."
+                class="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white shadow transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              >
+                Valider la commande ({Catalog.format_price_cents(@cart_total_cents)})
+              </button>
+            </.form>
+          <% end %>
+        </aside>
+      </div>
+
+      <!-- Barre panier flottante en bas d'écran sur mobile -->
+      <div
+        :if={@cart_count > 0 and not @mobile_cart_open and is_nil(@active_sticker)}
+        class="fixed inset-x-4 bottom-4 z-40 lg:hidden"
+      >
+        <button
+          id="mobile-floating-cart"
+          type="button"
+          phx-click="open_cart_drawer"
+          class="flex w-full items-center justify-between rounded-2xl bg-zinc-900 px-4 py-3.5 text-sm font-semibold text-white shadow-xl ring-1 ring-white/10 transition active:scale-[0.98] dark:bg-white dark:text-zinc-900"
+        >
+          <span class="inline-flex items-center gap-2">
+            <.icon name="hero-shopping-bag" class="size-4 text-emerald-400 dark:text-emerald-600" />
+            <span>{@cart_count} article(s)</span>
+            <span class="opacity-50">·</span>
+            <span class="font-bold tabular-nums">
+              {Catalog.format_price_cents(@cart_total_cents)}
+            </span>
+          </span>
+          <span class="inline-flex items-center gap-1 text-xs font-bold">
+            <span>Commander</span>
+            <.icon name="hero-arrow-right" class="size-3.5" />
+          </span>
+        </button>
+      </div>
+
+      <!-- Popup de commande tactile d'un sticker (Bottom Sheet mobile / Modale desktop) -->
+      <%= if @active_sticker do %>
+        <% sticker = @active_sticker %>
+        <% sticker_formats = Formats.for_sticker(sticker) %>
+        <% cur_format =
+          Formats.get_for_sticker(sticker, selected_format(@selected_formats, sticker.id)) %>
+        <% cur_format_id = cur_format.id %>
+        <% cur_price = Formats.price_for_sticker(sticker, cur_format_id) %>
+        <% cur_qty = quantity(@quantities, sticker.id, cur_format_id) %>
+        <% custom_bounds = Formats.custom_bounds_for_sticker(sticker) %>
+        <% cur_custom_mm = Map.get(@custom_sizes, sticker.id, custom_bounds.default_mm) %>
+        <% custom_preview_fmt = Formats.custom_format_for_sticker(sticker, cur_custom_mm) %>
+        <% custom_preview_price = Formats.price_for_sticker(sticker, custom_preview_fmt.id) %>
+        <% is_custom_selected = Formats.custom_format_id?(cur_format_id) %>
+        <div
+          id="sticker-order-modal-wrapper"
+          class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+        >
+          <div
+            id="sticker-order-backdrop"
+            class="fixed inset-0 bg-black/65 backdrop-blur-xs transition-opacity"
+            phx-click="close_sticker_modal"
+            aria-hidden="true"
+          />
+
+          <div
+            id="sticker-order-modal"
+            phx-window-keydown="modal_keydown"
+            class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-md sm:rounded-3xl sm:p-6"
+          >
+            <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 sm:hidden" />
+
+            <div class="flex items-center justify-between gap-2 pb-3">
+              <div class="flex items-center gap-2">
+                <%= if sticker.category != "general" do %>
+                  <span class={[
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white",
+                    if(category_protected?(@categories_by_slug, sticker.category),
+                      do: "bg-amber-500",
+                      else: "bg-indigo-600"
+                    )
+                  ]}>
+                    {category_name(@categories_by_slug, sticker.category)}
+                  </span>
+                <% end %>
+                <span
+                  id={"sticker-dimensions-#{sticker.id}"}
+                  class="inline-flex items-center rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                >
+                  {cur_format.dimensions_label}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-1">
+                <button
+                  :if={share_path_for_sticker(sticker, @active_custom_sticker)}
+                  id="share-sticker-btn"
+                  type="button"
+                  phx-hook=".ShareStickerLink"
+                  data-share-path={share_path_for_sticker(sticker, @active_custom_sticker)}
+                  data-share-title={sticker.name}
+                  aria-label="Partager ce sticker"
+                  class="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 active:scale-95 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                >
+                  <.icon name="hero-share" class="size-4" />
+                  <span data-share-label>Partager</span>
+                </button>
+
+                <button
+                  id="close-sticker-modal-btn"
+                  type="button"
+                  phx-click="close_sticker_modal"
+                  aria-label="Fermer"
+                  class="rounded-xl p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <.icon name="hero-x-mark" class="size-5" />
+                </button>
+              </div>
+            </div>
+
+            <script :type={Phoenix.LiveView.ColocatedHook} name=".ShareStickerLink">
               export default {
                 mounted() {
                   this.onClick = async () => {
                     const rel = this.el.dataset.sharePath;
                     if (!rel) return;
                     const url = `${window.location.origin}${rel}`;
-                    const labelEl = this.el.querySelector("[data-copy-label]");
+                    const title = this.el.dataset.shareTitle || "Sticker";
+                    const labelEl = this.el.querySelector("[data-share-label]");
+                    const flash = (txt) => {
+                      if (!labelEl) return;
+                      const prev = labelEl.dataset.original || labelEl.textContent;
+                      labelEl.dataset.original = prev;
+                      labelEl.textContent = txt;
+                      setTimeout(() => { labelEl.textContent = prev; }, 1800);
+                    };
+
+                    const isTouch = matchMedia("(pointer: coarse)").matches;
+                    if (isTouch && navigator.share) {
+                      try {
+                        await navigator.share({ title, url });
+                        return;
+                      } catch (e) {
+                        if (e && e.name === "AbortError") return;
+                      }
+                    }
+
                     try {
-                      if (navigator.clipboard && navigator.clipboard.writeText) {
-                        await navigator.clipboard.writeText(url);
-                      }
-                      if (labelEl) {
-                        labelEl.textContent = "Lien copié ✓";
-                        setTimeout(() => {
-                          labelEl.textContent = "Copier le lien de partage";
-                        }, 2000);
-                      }
+                      await navigator.clipboard.writeText(url);
+                      flash("Lien copié ✓");
                     } catch (_e) {
-                      if (labelEl) labelEl.textContent = rel;
+                      flash(rel);
                     }
                   };
                   this.el.addEventListener("click", this.onClick);
@@ -1470,162 +991,726 @@
               };
             </script>
 
-            <%= cond do %>
-              <% @active_custom_sticker.publish_status == "pending" -> %>
-                <p
-                  id="custom-publish-pending-badge"
-                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-100 px-3 py-1.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200"
+            <!-- Visuel HD avec flèches précédent/suivant -->
+            <div class="relative flex items-center justify-center">
+              <%= if not Map.get(sticker, :custom, false) and length(@filtered_sticker_ids) > 1 do %>
+                <button
+                  id="modal-prev-sticker"
+                  type="button"
+                  phx-click="navigate_sticker"
+                  phx-value-dir="prev"
+                  aria-label="Sticker précédent"
+                  class="absolute left-0 z-10 flex size-9 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-800/95 dark:text-zinc-200"
                 >
-                  <.icon name="hero-clock" class="size-3.5" />
-                  <span>
-                    Proposé pour « {category_name(
-                      @categories_by_slug,
-                      @active_custom_sticker.requested_category
-                    )} » (en attente)
-                  </span>
-                </p>
-              <% @active_custom_sticker.publish_status == "approved" -> %>
-                <p
-                  id="custom-publish-approved-badge"
-                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-1.5 text-[11px] font-semibold text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200"
-                >
-                  <.icon name="hero-check-badge" class="size-3.5" />
-                  <span>
-                    Publié dans « {category_name(
-                      @categories_by_slug,
-                      @active_custom_sticker.requested_category
-                    )} » ✓
-                  </span>
-                </p>
-              <% true -> %>
-                <form
-                  id="request-publish-form"
-                  phx-submit="request_custom_publish"
-                  class="flex items-center gap-1.5"
-                >
-                  <input type="hidden" name="token" value={@active_custom_sticker.public_token} />
-                  <select
-                    name="category"
-                    aria-label="Catégorie souhaitée"
-                    class="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 focus:border-indigo-600 focus:outline-hidden dark:border-indigo-800 dark:bg-zinc-900 dark:text-zinc-100"
-                  >
-                    <option :for={cat <- @categories} value={cat.slug}>
-                      {cat.name}
-                    </option>
-                  </select>
-                  <button
-                    id="request-publish-btn"
-                    type="submit"
-                    class="shrink-0 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-indigo-500 active:scale-95"
-                  >
-                    Proposer à l'admin
-                  </button>
-                </form>
-            <% end %>
-          </div>
+                  <.icon name="hero-chevron-left" class="size-4" />
+                </button>
+              <% end %>
 
-          <div class="mt-2">
-            <%= if @cart_count > 0 do %>
-              <button
-                id="modal-open-cart-btn"
-                type="button"
-                phx-click="open_cart_drawer"
-                class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-zinc-600 transition hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 lg:hidden"
+              <div class="vinyl-studio-bg mx-11 flex h-52 w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-100 p-3 dark:border-zinc-800 sm:h-56">
+                <%= case @preview_scale_mode do %>
+                  <% "iphone" -> %>
+                    <% geo =
+                      preview_scale_geometry("iphone", cur_format.width_mm, cur_format.height_mm) %>
+                    <div
+                      id="scale-preview-iphone"
+                      class="relative flex flex-col items-center justify-center"
+                    >
+                      <div
+                        class="relative flex items-center justify-center rounded-[18px] border-2 border-zinc-700/80 bg-zinc-800 shadow-lg transition-all duration-300 ease-out dark:border-zinc-500 dark:bg-zinc-950"
+                        style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
+                      >
+                        <%!-- Bloc caméra iPhone --%>
+                        <div class="pointer-events-none absolute left-1.5 top-1.5 flex flex-col gap-0.5 rounded-md bg-zinc-900/90 p-1 ring-1 ring-white/10">
+                          <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
+                          <span class="block size-1.5 rounded-full bg-zinc-600 ring-1 ring-zinc-400/50" />
+                        </div>
+                        <img
+                          id="scale-preview-sticker"
+                          src={sticker.image_path}
+                          alt={sticker.name}
+                          class="relative z-10 object-contain drop-shadow-md transition-all duration-300 ease-out"
+                          style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
+                        />
+                      </div>
+                      <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
+                        {geo.ref_label} · Sticker {cur_format.dimensions_label}
+                      </span>
+                    </div>
+                  <% "a4" -> %>
+                    <% geo =
+                      preview_scale_geometry("a4", cur_format.width_mm, cur_format.height_mm) %>
+                    <div
+                      id="scale-preview-a4"
+                      class="relative flex flex-col items-center justify-center"
+                    >
+                      <div
+                        class="relative flex items-center justify-center rounded-sm border border-zinc-300 bg-white shadow-md transition-all duration-300 ease-out dark:border-zinc-600 dark:bg-zinc-100"
+                        style={"width: #{geo.ref_w_px}px; height: #{geo.ref_h_px}px;"}
+                      >
+                        <img
+                          id="scale-preview-sticker"
+                          src={sticker.image_path}
+                          alt={sticker.name}
+                          class="relative z-10 object-contain drop-shadow-sm transition-all duration-300 ease-out"
+                          style={"width: #{geo.sticker_w_px}px; height: #{geo.sticker_h_px}px;"}
+                        />
+                      </div>
+                      <span class="mt-2 rounded-full border border-zinc-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300">
+                        {geo.ref_label} · Sticker {cur_format.dimensions_label}
+                      </span>
+                    </div>
+                  <% _ -> %>
+                    <img
+                      id="preview-hd-image"
+                      src={sticker.image_path}
+                      alt={sticker.name}
+                      class="max-h-44 max-w-full object-contain drop-shadow-md sm:max-h-48"
+                    />
+                <% end %>
+              </div>
+
+              <%= if not Map.get(sticker, :custom, false) and length(@filtered_sticker_ids) > 1 do %>
+                <button
+                  id="modal-next-sticker"
+                  type="button"
+                  phx-click="navigate_sticker"
+                  phx-value-dir="next"
+                  aria-label="Sticker suivant"
+                  class="absolute right-0 z-10 flex size-9 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-sm transition hover:bg-zinc-50 active:scale-95 dark:border-zinc-700 dark:bg-zinc-800/95 dark:text-zinc-200"
+                >
+                  <.icon name="hero-chevron-right" class="size-4" />
+                </button>
+              <% end %>
+            </div>
+
+            <!-- Sélecteur de mode d'aperçu : HD / vs iPhone / vs A4 -->
+            <div class="mt-2.5 flex justify-center">
+              <div
+                role="group"
+                aria-label="Mode d'aperçu"
+                class="inline-flex items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 text-[11px] font-semibold dark:border-zinc-700 dark:bg-zinc-800"
               >
-                <span>
-                  Voir le panier ({@cart_count} · {Catalog.format_price_cents(@cart_total_cents)})
+                <button
+                  :for={
+                    {mode, label, icon_name} <- [
+                      {"hd", "Aperçu HD", "hero-magnifying-glass-plus"},
+                      {"iphone", "vs iPhone", "hero-device-phone-mobile"},
+                      {"a4", "vs A4", "hero-document"}
+                    ]
+                  }
+                  id={"preview-mode-#{mode}"}
+                  type="button"
+                  phx-click="set_preview_scale_mode"
+                  phx-value-mode={mode}
+                  aria-pressed={to_string(@preview_scale_mode == mode)}
+                  class={[
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition active:scale-95",
+                    if(@preview_scale_mode == mode,
+                      do: "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-900 dark:text-white",
+                      else:
+                        "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                    )
+                  ]}
+                >
+                  <.icon name={icon_name} class="size-3.5" />
+                  <span>{label}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Nom & Prix du format sélectionné -->
+            <div class="mt-4 text-center">
+              <h3 class="truncate text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                {sticker.name}
+              </h3>
+              <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
+                <span
+                  id={"sticker-price-#{sticker.id}"}
+                  class="font-bold tabular-nums text-zinc-900 dark:text-zinc-100"
+                >
+                  {Catalog.format_price_cents(cur_price)}
                 </span>
-                <.icon name="hero-arrow-right" class="size-3.5" />
-              </button>
+                <span class="text-xs">/ pièce</span>
+              </p>
+
+              <%= if (sticker.tags || []) != [] do %>
+                <div class="mt-2 flex flex-wrap items-center justify-center gap-1">
+                  <span
+                    :for={tag <- sticker.tags}
+                    class="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                  >
+                    #{tag}
+                  </span>
+                </div>
+              <% end %>
+            </div>
+
+            <% modal_auto_promos = auto_promos_for_sticker(@active_promotions, sticker) %>
+            <%= if modal_auto_promos != [] do %>
+              <div
+                id="sticker-promo-tiers"
+                class="mt-3 space-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/35"
+              >
+                <%= for promo <- modal_auto_promos do %>
+                  <% eligible_qty = Map.get(@eligible_qty_by_promo_id, promo.id, 0) %>
+                  <% active_t = Promotion.active_tier(promo, eligible_qty) %>
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 text-[11px]">
+                      <span class="inline-flex items-center gap-1 font-bold text-emerald-900 dark:text-emerald-200">
+                        <.icon
+                          name="hero-tag"
+                          class="size-3.5 text-emerald-600 dark:text-emerald-400"
+                        />
+                        <span>{promo.name}</span>
+                      </span>
+                      <span class="tabular-nums font-medium text-emerald-700 dark:text-emerald-300">
+                        {eligible_qty} au panier{if promo.scope_type == "tag",
+                          do: " (cumul ##{promo.target_tag})",
+                          else: ""}
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <%= for tier <- promo.tiers do %>
+                        <% unlocked = active_t && active_t["min_qty"] == tier["min_qty"] %>
+                        <span class={[
+                          "rounded-lg px-2 py-0.5 text-[11px] font-bold tabular-nums transition",
+                          if(unlocked,
+                            do: "bg-emerald-600 text-white shadow-2xs",
+                            else:
+                              "border border-emerald-200 bg-white text-emerald-800 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-300"
+                          )
+                        ]}>
+                          {tier["min_qty"]}+ : -{tier["discount_percent"]}%
+                        </span>
+                      <% end %>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
             <% end %>
+
+            <!-- Sélecteur de format (déclinaison proportionnelle ou taille unique) -->
+            <%= if length(sticker_formats) > 1 do %>
+              <div class="mt-4 space-y-1.5">
+                <span class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                  Choisir la taille
+                </span>
+                <div class="grid grid-cols-2 gap-2">
+                  <%= for format <- sticker_formats do %>
+                    <% fmt_qty = quantity(@quantities, sticker.id, format.id) %>
+                    <% fmt_price = Formats.price_for(sticker.unit_price_cents, format.id) %>
+                    <% is_selected = cur_format_id == format.id %>
+                    <button
+                      id={"sticker-#{sticker.id}-format-#{format.id}"}
+                      type="button"
+                      phx-click="select_format"
+                      phx-value-id={sticker.id}
+                      phx-value-format={format.id}
+                      class={[
+                        "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                        if(is_selected,
+                          do:
+                            "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+                          else:
+                            "border-zinc-200 bg-zinc-50/90 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        )
+                      ]}
+                    >
+                      <div class="flex w-full items-center justify-between gap-1">
+                        <span class="truncate text-xs font-semibold leading-tight">
+                          {Map.get(format, :short_label, format.label)}
+                        </span>
+                        <%= if fmt_qty > 0 do %>
+                          <span class="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">
+                            ×{fmt_qty}
+                          </span>
+                        <% end %>
+                      </div>
+                      <span class={[
+                        "mt-0.5 truncate text-[11px] leading-tight tabular-nums",
+                        if(is_selected,
+                          do: "text-zinc-300 dark:text-zinc-600",
+                          else: "text-zinc-500 dark:text-zinc-400"
+                        )
+                      ]}>
+                        {format.dimensions_label} · {Catalog.format_price_cents(fmt_price)}
+                      </span>
+                    </button>
+                  <% end %>
+
+                  <button
+                    id={"sticker-#{sticker.id}-format-custom"}
+                    type="button"
+                    phx-click="select_custom_size_mode"
+                    phx-value-id={sticker.id}
+                    class={[
+                      "relative flex min-w-0 flex-col justify-center overflow-hidden rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                      if(is_custom_selected,
+                        do:
+                          "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+                        else:
+                          "border-zinc-200 bg-zinc-50/90 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-800/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                      )
+                    ]}
+                  >
+                    <div class="flex w-full items-center justify-between gap-1">
+                      <span class="truncate text-xs font-semibold leading-tight">
+                        Sur-mesure
+                      </span>
+                      <%= if is_custom_selected and cur_qty > 0 do %>
+                        <span class="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none text-white">
+                          ×{cur_qty}
+                        </span>
+                      <% end %>
+                    </div>
+                    <span class={[
+                      "mt-0.5 truncate text-[11px] leading-tight tabular-nums",
+                      if(is_custom_selected,
+                        do: "text-zinc-300 dark:text-zinc-600",
+                        else: "text-zinc-500 dark:text-zinc-400"
+                      )
+                    ]}>
+                      {custom_preview_fmt.dimensions_label} · {Catalog.format_price_cents(
+                        custom_preview_price
+                      )}
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  :if={is_custom_selected}
+                  id={"custom-size-panel-#{sticker.id}"}
+                  class="mt-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/90 p-3 dark:border-zinc-800 dark:bg-zinc-800/60"
+                >
+                  <form
+                    id={"custom-size-form-#{sticker.id}"}
+                    phx-change="set_custom_size"
+                    class="space-y-2"
+                  >
+                    <input type="hidden" name="sticker_id" value={sticker.id} />
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <span class="font-semibold text-zinc-700 dark:text-zinc-200">
+                        Taille sur-mesure
+                      </span>
+                      <span class="font-mono font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                        {cur_format.dimensions_label} · {Catalog.format_price_cents(cur_price)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      name="size_mm"
+                      min={custom_bounds.min_mm}
+                      max={custom_bounds.max_mm}
+                      step="5"
+                      value={cur_custom_mm}
+                      aria-label="Taille personnalisée en millimètres"
+                      class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                    />
+                    <div class="flex justify-between text-[10px] font-medium tabular-nums text-zinc-400">
+                      <span>{div(custom_bounds.min_mm, 10)} cm (min 0,15 €)</span>
+                      <span>{div(custom_bounds.max_mm, 10)} cm max</span>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            <% else %>
+              <div class="mt-4 flex justify-center">
+                <span
+                  id={"sticker-single-size-#{sticker.id}"}
+                  class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-1.5 text-xs font-semibold text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  <.icon name="hero-arrows-pointing-out" class="size-3.5 text-zinc-500" />
+                  <span>Taille unique · {cur_format.dimensions_label}</span>
+                </span>
+              </div>
+            <% end %>
+
+            <!-- Contrôle de quantité tactile + Actions rapides -->
+            <div id="modal-qty-controls" phx-hook=".TactileStepper" class="relative mt-5">
+              <div
+                id="modal-qty-fx"
+                phx-update="ignore"
+                class="pointer-events-none absolute inset-0 overflow-visible"
+                aria-hidden="true"
+              >
+              </div>
+
+              <div class="flex items-center justify-center gap-5">
+                <button
+                  id={"sticker-dec-#{sticker.id}"}
+                  data-tactile="dec"
+                  type="button"
+                  phx-click="dec"
+                  phx-value-id={sticker.id}
+                  phx-value-format={cur_format_id}
+                  disabled={cur_qty == 0}
+                  aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
+                  class="relative flex size-11 items-center justify-center overflow-visible rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition-transform duration-150 hover:scale-105 hover:border-zinc-400 hover:bg-zinc-50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  <.icon name="hero-minus" class="size-4" />
+                </button>
+
+                <span
+                  id={"sticker-qty-#{sticker.id}"}
+                  data-tactile-qty
+                  class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+                >
+                  {cur_qty}
+                </span>
+
+                <button
+                  id={"sticker-inc-#{sticker.id}"}
+                  data-tactile="inc"
+                  type="button"
+                  phx-click="inc"
+                  phx-value-id={sticker.id}
+                  phx-value-format={cur_format_id}
+                  disabled={cur_qty >= 99}
+                  aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
+                  class="relative flex size-11 items-center justify-center overflow-visible rounded-full bg-zinc-900 text-white shadow-sm transition-transform duration-150 hover:scale-105 hover:bg-zinc-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  <.icon name="hero-plus" class="size-4" />
+                </button>
+              </div>
+
+              <div class="mt-5 space-y-2">
+                <%= if cur_qty == 0 do %>
+                  <button
+                    id="modal-quick-add-btn"
+                    data-tactile="inc"
+                    type="button"
+                    phx-click="inc"
+                    phx-value-id={sticker.id}
+                    phx-value-format={cur_format_id}
+                    class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.97] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  >
+                    <.icon name="hero-plus" class="size-4" />
+                    <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
+                  </button>
+                <% else %>
+                  <p
+                    id="modal-line-subtotal"
+                    class="text-center text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
+                  >
+                    ×{cur_qty} · {Catalog.format_price_cents(cur_qty * cur_price)} pour cette taille
+                  </p>
+                  <button
+                    id="modal-continue-btn"
+                    type="button"
+                    phx-click="close_sticker_modal"
+                    class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  >
+                    Continuer mes achats
+                  </button>
+                  <button
+                    id="modal-view-cart-btn"
+                    type="button"
+                    phx-click="open_cart_drawer"
+                    class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 lg:hidden"
+                  >
+                    <.icon name="hero-shopping-bag" class="size-4" />
+                    <span>Voir le panier</span>
+                  </button>
+                <% end %>
+              </div>
+            </div>
+
+            <script :type={Phoenix.LiveView.ColocatedHook} name=".TactileStepper">
+              export default {
+                mounted() {
+                  this.pendingBumpAt = 0;
+
+                  this.pulseClass = (el, cls) => {
+                    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                    el.classList.remove(cls);
+                    void el.offsetWidth;
+                    el.classList.add(cls);
+                  };
+
+                  this.spawnDelta = (btn, action) => {
+                    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+                    const fxLayer = this.el.querySelector("#modal-qty-fx");
+                    if (!fxLayer) return;
+
+                    const hostRect = this.el.getBoundingClientRect();
+                    const btnRect = btn.getBoundingClientRect();
+                    const chip = document.createElement("span");
+                    chip.textContent = action === "inc" ? "+1" : "-1";
+                    chip.className = [
+                      "pointer-events-none absolute z-20 select-none rounded-full px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums shadow-xs animate-float-delta",
+                      action === "inc"
+                        ? "bg-emerald-600 text-white"
+                        : "bg-zinc-700 text-white dark:bg-zinc-200 dark:text-zinc-900"
+                    ].join(" ");
+                    chip.style.left = `${btnRect.left - hostRect.left + btnRect.width / 2}px`;
+                    chip.style.top = `${btnRect.top - hostRect.top - 4}px`;
+
+                    const cleanup = () => chip.remove();
+                    chip.addEventListener("animationend", cleanup, { once: true });
+                    setTimeout(cleanup, 500);
+                    fxLayer.appendChild(chip);
+                  };
+
+                  this.onClick = (e) => {
+                    const btn = e.target.closest("button[data-tactile]");
+                    if (!btn || btn.disabled) return;
+                    const action = btn.dataset.tactile;
+                    this.pendingBumpAt = performance.now();
+                    this.pulseClass(btn, "animate-tactile-pop");
+                    if (btn.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                      btn.animate(
+                        [
+                          { transform: "scale(1)" },
+                          { transform: "scale(0.84)" },
+                          { transform: "scale(1.1)" },
+                          { transform: "scale(1)" }
+                        ],
+                        { duration: 280, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
+                      );
+                    }
+                    this.pulseClass(this.el.querySelector("[data-tactile-qty]"), "animate-qty-bump");
+                    this.spawnDelta(btn, action);
+                  };
+
+                  this.el.addEventListener("click", this.onClick);
+                },
+
+                updated() {
+                  if (this.pendingBumpAt && performance.now() - this.pendingBumpAt < 800) {
+                    this.pendingBumpAt = 0;
+                    const qtyEl = this.el.querySelector("[data-tactile-qty]");
+                    if (qtyEl && qtyEl.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                      qtyEl.animate(
+                        [
+                          { transform: "scale(1)" },
+                          { transform: "scale(1.32)" },
+                          { transform: "scale(1)" }
+                        ],
+                        { duration: 260, easing: "cubic-bezier(0.22, 1.4, 0.36, 1)" }
+                      );
+                    }
+                  }
+                },
+
+                destroyed() {
+                  if (this.onClick) {
+                    this.el.removeEventListener("click", this.onClick);
+                  }
+                }
+              }
+            </script>
+
+            <div
+              :if={@active_custom_sticker}
+              id="custom-share-publish-box"
+              class="mt-4 space-y-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/30"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-indigo-950 dark:text-indigo-200">
+                  Partager ou proposer à la boutique
+                </span>
+                <button
+                  id="copy-custom-share-link"
+                  type="button"
+                  phx-hook=".CopyShareLink"
+                  data-share-path={~p"/s/#{@active_custom_sticker.public_token}"}
+                  class="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 active:scale-95 dark:border-indigo-700 dark:bg-zinc-900 dark:text-indigo-200"
+                >
+                  <.icon name="hero-link" class="size-3.5" />
+                  <span data-copy-label>Copier le lien de partage</span>
+                </button>
+              </div>
+
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyShareLink">
+                export default {
+                  mounted() {
+                    this.onClick = async () => {
+                      const rel = this.el.dataset.sharePath;
+                      if (!rel) return;
+                      const url = `${window.location.origin}${rel}`;
+                      const labelEl = this.el.querySelector("[data-copy-label]");
+                      try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                          await navigator.clipboard.writeText(url);
+                        }
+                        if (labelEl) {
+                          labelEl.textContent = "Lien copié ✓";
+                          setTimeout(() => {
+                            labelEl.textContent = "Copier le lien de partage";
+                          }, 2000);
+                        }
+                      } catch (_e) {
+                        if (labelEl) labelEl.textContent = rel;
+                      }
+                    };
+                    this.el.addEventListener("click", this.onClick);
+                  },
+                  destroyed() {
+                    if (this.onClick) this.el.removeEventListener("click", this.onClick);
+                  }
+                };
+              </script>
+
+              <%= cond do %>
+                <% @active_custom_sticker.publish_status == "pending" -> %>
+                  <p
+                    id="custom-publish-pending-badge"
+                    class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-100 px-3 py-1.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200"
+                  >
+                    <.icon name="hero-clock" class="size-3.5" />
+                    <span>
+                      Proposé pour « {category_name(
+                        @categories_by_slug,
+                        @active_custom_sticker.requested_category
+                      )} » (en attente)
+                    </span>
+                  </p>
+                <% @active_custom_sticker.publish_status == "approved" -> %>
+                  <p
+                    id="custom-publish-approved-badge"
+                    class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-1.5 text-[11px] font-semibold text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200"
+                  >
+                    <.icon name="hero-check-badge" class="size-3.5" />
+                    <span>
+                      Publié dans « {category_name(
+                        @categories_by_slug,
+                        @active_custom_sticker.requested_category
+                      )} » ✓
+                    </span>
+                  </p>
+                <% true -> %>
+                  <p class="text-[10px] font-medium text-indigo-800/80 dark:text-indigo-300/80">
+                    Lien valable 7 jours (sauf si publié dans la boutique).
+                  </p>
+                  <form
+                    id="request-publish-form"
+                    phx-submit="request_custom_publish"
+                    class="flex items-center gap-1.5"
+                  >
+                    <input type="hidden" name="token" value={@active_custom_sticker.public_token} />
+                    <select
+                      name="category"
+                      aria-label="Catégorie souhaitée"
+                      class="min-w-0 flex-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 focus:border-indigo-600 focus:outline-hidden dark:border-indigo-800 dark:bg-zinc-900 dark:text-zinc-100"
+                    >
+                      <option :for={cat <- @categories} value={cat.slug}>
+                        {cat.name}
+                      </option>
+                    </select>
+                    <button
+                      id="request-publish-btn"
+                      type="submit"
+                      class="shrink-0 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition hover:bg-indigo-500 active:scale-95"
+                    >
+                      Proposer à l'admin
+                    </button>
+                  </form>
+              <% end %>
+            </div>
+
+            <div class="mt-2">
+              <%= if @cart_count > 0 do %>
+                <button
+                  id="modal-open-cart-btn"
+                  type="button"
+                  phx-click="open_cart_drawer"
+                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-zinc-600 transition hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 lg:hidden"
+                >
+                  <span>
+                    Voir le panier ({@cart_count} · {Catalog.format_price_cents(@cart_total_cents)})
+                  </span>
+                  <.icon name="hero-arrow-right" class="size-3.5" />
+                </button>
+              <% end %>
+            </div>
           </div>
         </div>
-      </div>
-    <% end %>
+      <% end %>
 
-    <!-- Modal de déverrouillage d'une catégorie protégée -->
-    <%= if @show_password_modal do %>
-      <% modal_cat_name =
-        if @pending_unlock_category, do: @pending_unlock_category.name, else: "Bicus" %>
-      <div
-        id="bicus-password-modal-wrapper"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4"
-      >
+      <!-- Modal de déverrouillage d'une catégorie protégée -->
+      <%= if @show_password_modal do %>
+        <% modal_cat_name =
+          if @pending_unlock_category, do: @pending_unlock_category.name, else: "Bicus" %>
         <div
-          id="bicus-password-backdrop"
-          class="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-          phx-click="close_password_modal"
-          aria-hidden="true"
-        />
-
-        <div
-          id="bicus-password-modal"
-          class="relative z-10 w-full max-w-md rounded-3xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:p-7"
-          phx-window-keydown="close_password_modal"
-          phx-key="escape"
+          id="bicus-password-modal-wrapper"
+          class="fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <div class="flex items-start justify-between gap-4">
-            <div class="flex size-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-              <.icon name="hero-lock-closed" class="size-6" />
-            </div>
-            <button
-              id="close-password-modal-btn"
-              type="button"
-              phx-click="close_password_modal"
-              class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <.icon name="hero-x-mark" class="size-5" />
-            </button>
-          </div>
+          <div
+            id="bicus-password-backdrop"
+            class="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+            phx-click="close_password_modal"
+            aria-hidden="true"
+          />
 
-          <div class="mt-4">
-            <h3 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-              Catégorie {modal_cat_name} protégée
-            </h3>
-            <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-              Cette section est réservée et contient les visuels de la catégorie « {modal_cat_name} ». Saisis le mot de passe pour y accéder.
-            </p>
-          </div>
-
-          <form phx-submit="unlock_category" class="mt-6 space-y-4">
-            <div>
-              <label
-                for="bicus-password-input"
-                class="block text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300"
-              >
-                Mot de passe d'accès
-              </label>
-              <input
-                id="bicus-password-input"
-                name="password"
-                type="password"
-                required
-                autofocus
-                placeholder="Saisis le mot de passe..."
-                class="mt-1.5 block w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-hidden focus:ring-1 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-50 dark:focus:border-white dark:focus:ring-white"
-              />
-            </div>
-
-            <div class="flex items-center justify-end gap-3 pt-2">
+          <div
+            id="bicus-password-modal"
+            class="relative z-10 w-full max-w-md rounded-3xl border border-zinc-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:p-7"
+            phx-window-keydown="close_password_modal"
+            phx-key="escape"
+          >
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex size-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
+                <.icon name="hero-lock-closed" class="size-6" />
+              </div>
               <button
+                id="close-password-modal-btn"
                 type="button"
                 phx-click="close_password_modal"
-                class="rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
               >
-                Annuler
-              </button>
-              <button
-                id="unlock-bicus-btn"
-                type="submit"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
-                <.icon name="hero-key" class="size-4" />
-                <span>Déverrouiller</span>
+                <.icon name="hero-x-mark" class="size-5" />
               </button>
             </div>
-          </form>
+
+            <div class="mt-4">
+              <h3 class="text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                Catégorie {modal_cat_name} protégée
+              </h3>
+              <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                Cette section est réservée et contient les visuels de la catégorie « {modal_cat_name} ». Saisis le mot de passe pour y accéder.
+              </p>
+            </div>
+
+            <form phx-submit="unlock_category" class="mt-6 space-y-4">
+              <div>
+                <label
+                  for="bicus-password-input"
+                  class="block text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300"
+                >
+                  Mot de passe d'accès
+                </label>
+                <input
+                  id="bicus-password-input"
+                  name="password"
+                  type="password"
+                  required
+                  autofocus
+                  placeholder="Saisis le mot de passe..."
+                  class="mt-1.5 block w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-hidden focus:ring-1 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-50 dark:focus:border-white dark:focus:ring-white"
+                />
+              </div>
+
+              <div class="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  phx-click="close_password_modal"
+                  class="rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  Annuler
+                </button>
+                <button
+                  id="unlock-bicus-btn"
+                  type="submit"
+                  class="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  <.icon name="hero-key" class="size-4" />
+                  <span>Déverrouiller</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-      </div>
+      <% end %>
     <% end %>
   </div>
 </Layouts.app>

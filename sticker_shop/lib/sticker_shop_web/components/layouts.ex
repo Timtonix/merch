@@ -46,14 +46,23 @@ defmodule StickerShopWeb.Layouts do
             class="size-10 shrink-0 rounded-2xl object-contain transition group-hover:scale-105"
           />
           <span class="leading-tight">
-            <span class="block text-sm font-semibold tracking-tight">Merch interne</span>
+            <span class="block text-sm font-semibold tracking-tight">Timtomerch</span>
             <span class="hidden sm:block text-xs text-zinc-500">
               Stickers · impression à la demande
             </span>
           </span>
         </.link>
 
-        <div class="flex items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-2.5">
+          <.link
+            id="nav-shop-link"
+            navigate={~p"/boutique"}
+            class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+          >
+            <.icon name="hero-squares-2x2" class="size-3.5" />
+            <span>Boutique</span>
+          </.link>
+
           <.link
             id="nav-create-link"
             navigate={~p"/creer"}
@@ -68,11 +77,11 @@ defmodule StickerShopWeb.Layouts do
           <a
             id="nav-admin-link"
             href={~p"/admin"}
-            title="Accéder à l'atelier d'administration"
-            class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+            title="Administration"
+            class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 text-xs font-semibold text-zinc-600 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
           >
             <.icon name="hero-cog-6-tooth" class="size-3.5" />
-            <span>Admin</span>
+            <span class="hidden sm:inline">Admin</span>
           </a>
           <.theme_toggle />
         </div>
@@ -145,33 +154,18 @@ defmodule StickerShopWeb.Layouts do
   """
   def theme_toggle(assigns) do
     ~H"""
-    <div class="card relative flex flex-row items-center border-2 border-base-300 bg-base-300 rounded-full">
-      <div class="absolute w-1/3 h-full rounded-full border-1 border-base-200 bg-base-100 brightness-200 left-0 [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3 [[data-theme-source=system]_&]:!left-0 transition-[left]" />
-
-      <button
-        class="flex p-2 cursor-pointer w-1/3"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="system"
-      >
-        <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        class="flex p-2 cursor-pointer w-1/3"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="light"
-      >
-        <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        class="flex p-2 cursor-pointer w-1/3"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="dark"
-      >
-        <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-    </div>
+    <button
+      id="theme-toggle-btn"
+      type="button"
+      phx-click={JS.dispatch("phx:set-theme")}
+      data-phx-theme="toggle"
+      aria-label="Changer le thème clair/sombre"
+      title="Changer le thème"
+      class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-zinc-200/90 bg-white/90 text-zinc-600 shadow-2xs transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+    >
+      <.icon name="hero-moon" class="size-4 dark:hidden" />
+      <.icon name="hero-sun" class="hidden size-4 dark:block" />
+    </button>
     """
   end
 end

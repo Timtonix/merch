@@ -41,6 +41,33 @@ defmodule StickerShopWeb.ShopLiveTest do
     %{phoenix: phoenix, hex: hex, bicus_sam: bicus_sam}
   end
 
+  test "renders landing page on / with two main CTAs and navigates to /boutique and /creer", %{
+    conn: conn
+  } do
+    assert conn |> get(~p"/") |> html_response(200) =~ ~s(data-theme="light")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert has_element?(view, "#landing-hero")
+    assert has_element?(view, "#landing-shop-cta")
+    assert has_element?(view, "#landing-create-cta")
+    assert has_element?(view, ~s(#nav-shop-link[href="/boutique"]))
+    assert has_element?(view, ~s(#nav-create-link[href="/creer"]))
+    assert has_element?(view, ~s(#nav-admin-link[href="/admin"]))
+    refute has_element?(view, "#sticker-gallery")
+
+    view |> element("#landing-shop-cta") |> render_click()
+    assert_patch(view, ~p"/boutique")
+    assert has_element?(view, "#sticker-gallery")
+
+    view |> element("#hero-create-custom-btn") |> render_click()
+    assert_patch(view, ~p"/creer")
+    assert has_element?(view, "#custom-sticker-editor")
+    assert has_element?(view, "#custom-retention-notice")
+    assert has_element?(view, ~s(#custom-top-text[placeholder*="VOTRE STICKER"]))
+    assert has_element?(view, ~s(#custom-bottom-text[placeholder*="ANTIFASCISTE"]))
+  end
+
   test "renders compact grid with general stickers, admin button and hides bicus stickers by default",
        %{
          conn: conn,
@@ -48,9 +75,9 @@ defmodule StickerShopWeb.ShopLiveTest do
          hex: hex,
          bicus_sam: bicus_sam
        } do
-    assert conn |> get(~p"/") |> html_response(200) =~ ~s(data-theme="light")
+    assert conn |> get(~p"/boutique") |> html_response(200) =~ ~s(data-theme="light")
 
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     assert has_element?(view, ~s(#nav-admin-link[href="/admin"]))
     assert has_element?(view, "#sticker-gallery.grid-cols-3")
@@ -63,7 +90,7 @@ defmodule StickerShopWeb.ShopLiveTest do
   end
 
   test "switches grid density between 2, 3 and 4 columns", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     assert has_element?(view, "#sticker-gallery.grid-cols-3")
 
@@ -81,7 +108,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     conn: conn,
     bicus_sam: bicus_sam
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # 1. Clic sur le filtre Bicus sans être déverrouillé -> ouvre la modale
     view |> element("#filter-category-bicus") |> render_click()
@@ -113,7 +140,7 @@ defmodule StickerShopWeb.ShopLiveTest do
          phoenix: phoenix,
          hex: hex
        } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # Clic sur la vignette Hex (tri plus récents en premier : Hex puis Phoenix) -> ouvre la modale
     view |> element("#sticker-tile-#{hex.id}") |> render_click()
@@ -172,7 +199,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     phoenix: phoenix,
     hex: hex
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # 1 Phoenix format Moyen 10x10 (0,50 €)
     view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
@@ -218,7 +245,7 @@ defmodule StickerShopWeb.ShopLiveTest do
   end
 
   test "closing password modal via backdrop or cancel button", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # Ouvre la modale
     view |> element("#filter-category-bicus") |> render_click()
@@ -236,7 +263,7 @@ defmodule StickerShopWeb.ShopLiveTest do
   end
 
   test "rejects checkout when the cart is empty", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     view
     |> form("#checkout-form",
@@ -253,7 +280,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     phoenix: phoenix,
     hex: hex
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     view
     |> form("#sticker-search-form", %{"query" => "Phoe"})
@@ -283,7 +310,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     conn: conn,
     phoenix: phoenix
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # Add 2 Phoenix stickers via quick-order modal
     view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
@@ -313,7 +340,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     conn: conn,
     phoenix: phoenix
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
     view |> element("#modal-quick-add-btn") |> render_click()
@@ -362,7 +389,7 @@ defmodule StickerShopWeb.ShopLiveTest do
         height_mm: 60
       })
 
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # Le sticker de la catégorie publique "asso" est visible dès le départ, celui de "vip" est masqué
     assert has_element?(view, "#sticker-tile-#{asso_sticker.id}")
@@ -411,7 +438,7 @@ defmodule StickerShopWeb.ShopLiveTest do
         single_size_only: true
       })
 
-    {:ok, view, html} = live(conn, ~p"/")
+    {:ok, view, html} = live(conn, ~p"/boutique")
 
     # Le dernier uploadé ("Badge Unique") apparaît avant "Phoenix"
     {pos_single, _} = :binary.match(html, "Badge Unique")
@@ -478,7 +505,7 @@ defmodule StickerShopWeb.ShopLiveTest do
         tiers: [%{"min_qty" => 1, "discount_percent" => 50}]
       })
 
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     # 1. Recherche par tag #militant
     view
@@ -544,7 +571,7 @@ defmodule StickerShopWeb.ShopLiveTest do
 
   test "switches modal preview between HD, vs iPhone and vs A4 scale references and renders tactile hook",
        %{conn: conn, phoenix: phoenix} do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
 
@@ -658,7 +685,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert item.sticker.custom == true
 
     # Restauration dans une nouvelle visite via restore_custom_stickers
-    {:ok, fresh_view, _html} = live(conn, ~p"/")
+    {:ok, fresh_view, _html} = live(conn, ~p"/boutique")
     render_hook(fresh_view, "restore_custom_stickers", %{"tokens" => [token]})
     assert has_element?(fresh_view, "#custom-creation-tile-#{custom.sticker_id}")
 
@@ -682,9 +709,42 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(shared_view, "#cart-count", "1")
   end
 
-  test "unknown shared custom token redirects safely to home", %{conn: conn} do
-    assert {:error, {:live_redirect, %{to: "/", flash: %{"error" => _}}}} =
+  test "unknown shared custom token redirects safely to /boutique", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/boutique", flash: %{"error" => _}}}} =
              live(conn, ~p"/s/unknown-token-123456")
+  end
+
+  test "expired custom sticker link redirects with 7-day expiration notice", %{conn: conn} do
+    alias StickerShop.Repo
+    alias StickerShop.CustomStickers.CustomSticker
+
+    png_bytes =
+      <<137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+        6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 84, 84, 120, 156, 99, 0, 1, 0, 0, 5, 0,
+        1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130>>
+
+    {:ok, %{custom_sticker: custom}} =
+      StickerShop.CustomStickers.create_custom_sticker(%{
+        "top_text" => "EXPIRE",
+        "image_data_url" => "data:image/png;base64," <> Base.encode64(png_bytes)
+      })
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
+    end)
+
+    eight_days_ago = DateTime.utc_now() |> DateTime.add(-8, :day) |> DateTime.truncate(:second)
+    import Ecto.Query
+
+    Repo.update_all(from(c in CustomSticker, where: c.id == ^custom.id),
+      set: [inserted_at: eight_days_ago]
+    )
+
+    assert {:error, {:live_redirect, %{to: "/boutique", flash: %{"error" => msg}}}} =
+             live(conn, ~p"/s/#{custom.public_token}")
+
+    assert msg =~ "expiré"
   end
 
   test "every public sticker has a unique /s/:share_token link opening its modal", %{
@@ -701,7 +761,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(view, "#cart-count", "1")
 
     view |> element("#close-sticker-modal-btn") |> render_click()
-    assert_patch(view, ~p"/")
+    assert_patch(view, ~p"/boutique")
     refute has_element?(view, "#sticker-order-modal")
   end
 
@@ -733,7 +793,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(view, "#bicus-password-modal")
 
     view |> element("#bicus-password-modal button", "Annuler") |> render_click()
-    assert_patch(view, ~p"/")
+    assert_patch(view, ~p"/boutique")
     refute has_element?(view, "#bicus-password-modal")
     refute has_element?(view, "#sticker-order-modal")
   end
@@ -773,7 +833,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     conn: conn,
     phoenix: phoenix
   } do
-    {:ok, view, _html} = live(conn, ~p"/")
+    {:ok, view, _html} = live(conn, ~p"/boutique")
 
     view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
     assert has_element?(view, "#sticker-#{phoenix.id}-format-custom")

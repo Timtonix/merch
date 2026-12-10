@@ -11,13 +11,16 @@ defmodule StickerShop.CustomStickers do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{ImageOptimizer, Sticker}
   alias StickerShop.CustomStickers.{CustomSticker, Renderer, SvgBuilder}
+  alias StickerShop.Orders.{Order, OrderItem}
   alias StickerShop.Repo
 
   @custom_unit_price_cents 20
   @max_upload_bytes 8_000_000
   @rendered_size_px 2000
+  @retention_days 7
 
   def custom_unit_price_cents, do: @custom_unit_price_cents
+  def retention_days, do: @retention_days
 
   @doc """
   Decodes and validates a `data:image/(png|jpeg|jpg|webp);base64,...` data URI.
@@ -129,8 +132,8 @@ defmodule StickerShop.CustomStickers do
   def create_custom_sticker(_), do: {:error, "Paramètres invalides."}
 
   @doc """
-  Lists custom stickers belonging to the given visitor `public_token` list,
-  ordered newest-first with their associated `Sticker` preloaded.
+  Lists active (non-expired) custom stickers belonging to the given visitor
+  `public_token` list, ordered newest-first with their associated `Sticker` preloaded.
   """
   def list_by_tokens(tokens) when is_list(tokens) do
     valid_tokens =
@@ -142,31 +145,136 @@ defmodule StickerShop.CustomStickers do
     if valid_tokens == [] do
       []
     else
+      now = DateTime.utc_now()
+
       Repo.all(
         from c in CustomSticker,
           where: c.public_token in ^valid_tokens,
           preload: [:sticker],
           order_by: [desc: c.inserted_at, desc: c.id]
       )
+      |> Enum.reject(&expired?(&1, now))
     end
   end
 
   def list_by_tokens(_), do: []
 
   @doc """
-  Fetches a custom sticker by its shareable `public_token` with `:sticker` preloaded.
-  Returns `nil` when missing or invalid.
+  Returns `{:ok, custom_sticker}`, `:expired`, or `:not_found` for a `public_token`.
   """
-  def get_by_token(token)
+  def get_token_status(token, now \\ DateTime.utc_now())
+
+  def get_token_status(token, now)
       when is_binary(token) and byte_size(token) >= 8 and byte_size(token) <= 128 do
-    Repo.one(
-      from c in CustomSticker,
-        where: c.public_token == ^token,
-        preload: [:sticker]
+    case Repo.one(
+           from c in CustomSticker,
+             where: c.public_token == ^token,
+             preload: [:sticker]
+         ) do
+      nil -> :not_found
+      cs -> if expired?(cs, now), do: :expired, else: {:ok, cs}
+    end
+  end
+
+  def get_token_status(_, _), do: :not_found
+
+  @doc """
+  Fetches a non-expired custom sticker by its shareable `public_token` with `:sticker` preloaded.
+  Returns `nil` when missing, invalid, or expired.
+  """
+  def get_by_token(token) do
+    case get_token_status(token) do
+      {:ok, cs} -> cs
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Returns `true` if a private custom sticker has exceeded the 7-day retention window
+  (published or pending-approval stickers never expire automatically).
+  """
+  def expired?(%CustomSticker{} = cs, now \\ DateTime.utc_now()) do
+    cond do
+      cs.publish_status in ["approved", "pending"] ->
+        false
+
+      match?(%{custom: false}, cs.sticker) ->
+        false
+
+      true ->
+        cutoff = DateTime.add(now, -@retention_days, :day)
+        DateTime.compare(cs.inserted_at, cutoff) == :lt
+    end
+  end
+
+  @doc """
+  Returns the number of remaining whole days (0..7) before expiration.
+  """
+  def days_remaining(%CustomSticker{inserted_at: inserted_at}, now \\ DateTime.utc_now())
+      when not is_nil(inserted_at) do
+    expires_at = DateTime.add(inserted_at, @retention_days, :day)
+    diff_sec = DateTime.diff(expires_at, now, :second)
+
+    if diff_sec <= 0 do
+      0
+    else
+      min(@retention_days, div(diff_sec + 86_399, 86_400))
+    end
+  end
+
+  @doc """
+  Purges expired (> 7 days) custom stickers that are neither published nor pending admin
+  review nor attached to an unprinted order. Unordered stickers are fully removed;
+  already-printed ordered ones lose their temporary files and share token while keeping
+  accounting order history intact.
+  """
+  def purge_expired(now \\ DateTime.utc_now()) do
+    cutoff = DateTime.add(now, -@retention_days, :day)
+
+    candidates =
+      Repo.all(
+        from c in CustomSticker,
+          join: s in assoc(c, :sticker),
+          where:
+            c.inserted_at < ^cutoff and
+              c.publish_status not in ["approved", "pending"] and
+              s.custom == true,
+          preload: [sticker: s]
+      )
+
+    counts =
+      Enum.reduce(candidates, %{deleted_stickers: 0, expired_ordered: 0}, fn cs, acc ->
+        cond do
+          has_unprinted_orders?(cs.sticker_id) ->
+            acc
+
+          has_any_orders?(cs.sticker_id) ->
+            cleanup_files(cs.source_image_path, cs.rendered_image_path)
+            _ = Repo.delete(cs)
+            %{acc | expired_ordered: acc.expired_ordered + 1}
+
+          true ->
+            cleanup_files(cs.source_image_path, cs.rendered_image_path)
+            _ = Repo.delete(cs.sticker)
+            %{acc | deleted_stickers: acc.deleted_stickers + 1}
+        end
+      end)
+
+    {:ok, counts}
+  end
+
+  defp has_unprinted_orders?(sticker_id) do
+    Repo.exists?(
+      from oi in OrderItem,
+        join: o in Order,
+        on: oi.order_id == o.id,
+        where: oi.sticker_id == ^sticker_id and o.status in [:pending, :confirmed]
     )
   end
 
-  def get_by_token(_), do: nil
+  defp has_any_orders?(sticker_id) do
+    Repo.exists?(from oi in OrderItem, where: oi.sticker_id == ^sticker_id)
+  end
 
   @doc """
   Fetches a custom sticker by its linked `sticker_id` with `:sticker` preloaded.

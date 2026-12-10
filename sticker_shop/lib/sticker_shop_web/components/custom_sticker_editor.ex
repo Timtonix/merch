@@ -21,12 +21,20 @@ defmodule StickerShopWeb.CustomStickerEditor do
       <div class="flex flex-wrap items-center justify-between gap-3">
         <.link
           id="back-to-shop-btn"
-          patch={~p"/"}
+          patch={~p"/boutique"}
           class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
         >
           <.icon name="hero-arrow-left" class="size-3.5" />
           <span>Retour à la boutique</span>
         </.link>
+
+        <span
+          id="custom-retention-notice"
+          class="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/80 px-3 py-1 text-[11px] font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <.icon name="hero-clock" class="size-3.5 shrink-0" />
+          <span>Créations privées conservées 7 jours (sauf ajout au catalogue)</span>
+        </span>
       </div>
 
       <div
@@ -436,7 +444,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     id="custom-top-text"
                     type="text"
                     maxlength="36"
-                    placeholder="ex: MON STICKER"
+                    placeholder="ex: VOTRE STICKER"
                     class="mt-1 block w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 shadow-2xs focus:border-zinc-900 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
                   />
                 </div>
@@ -452,7 +460,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     id="custom-bottom-text"
                     type="text"
                     maxlength="36"
-                    placeholder="ex: FAIT MAISON"
+                    placeholder="ex: ANTIFASCISTE"
                     class="mt-1 block w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 shadow-2xs focus:border-zinc-900 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
                   />
                 </div>
@@ -726,8 +734,9 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     Publié ✓
                   </span>
                 <% true -> %>
+                  <% days_left = StickerShop.CustomStickers.days_remaining(cs) %>
                   <span class="absolute left-1.5 top-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                    Perso
+                    Perso · {days_left}j
                   </span>
               <% end %>
               <span

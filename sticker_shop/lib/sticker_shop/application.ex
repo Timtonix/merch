@@ -11,7 +11,7 @@ defmodule StickerShop.Application do
   def start(_type, _args) do
     _ = StickerShop.CustomStickers.Renderer.ensure_fontconfig!()
 
-    children = [
+    base_children = [
       StickerShopWeb.Telemetry,
       StickerShop.Repo,
       {DNSCluster, query: Application.get_env(:sticker_shop, :dns_cluster_query) || :ignore},
@@ -21,6 +21,13 @@ defmodule StickerShop.Application do
       # Start to serve requests, typically the last entry
       StickerShopWeb.Endpoint
     ]
+
+    children =
+      if @env == :test do
+        base_children
+      else
+        base_children ++ [{StickerShop.CustomStickers.CleanupWorker, []}]
+      end
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options

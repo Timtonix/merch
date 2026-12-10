@@ -55,6 +55,7 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:unlocked_categories, unlocked_categories)
       |> assign(:category_counts, category_counts)
       |> assign(:filtered_sticker_ids, Enum.map(initial_filtered, & &1.id))
+      |> assign(:landing_preview_stickers, Enum.take(initial_filtered, 4))
       |> assign(:grid_density, "3")
       |> assign(:mobile_cart_open, false)
       |> assign(:pending_unlock_category, nil)
@@ -82,24 +83,25 @@ defmodule StickerShopWeb.ShopLive do
   @impl true
   def handle_params(params, _uri, socket) do
     socket =
-      if socket.assigns.initialized_params? and socket.assigns.live_action != :customizer do
+      if socket.assigns.initialized_params? and
+           socket.assigns.live_action in [:index, :shared_sticker] do
         apply_filter(socket, socket.assigns.selected_category, socket.assigns.search_query)
       else
         assign(socket, :initialized_params?, true)
       end
 
     case socket.assigns.live_action do
+      :landing ->
+        {:noreply, assign(socket, :page_title, "Stickers Antifascistes · Boutique & Créateur")}
+
       :customizer ->
         {:noreply, assign(socket, :page_title, "Créer mon sticker rond")}
 
       :shared_sticker ->
         token = Map.get(params, "token")
-        custom = CustomStickers.get_by_token(token)
 
-        cond do
-          match?(%{sticker: %{id: _}}, custom) ->
-            %{sticker: sticker} = custom
-
+        case CustomStickers.get_token_status(token) do
+          {:ok, %{sticker: %{id: _} = sticker} = custom} ->
             {:noreply,
              socket
              |> assign(
@@ -111,15 +113,28 @@ defmodule StickerShopWeb.ShopLive do
              |> assign(:preview_scale_mode, "hd")
              |> assign(:page_title, "#{sticker.name} · Sticker partagé")}
 
-          sticker = Catalog.get_active_sticker_by_share_token(token) ->
-            open_shared_catalog_sticker(socket, sticker)
-
-          true ->
+          :expired ->
             {:noreply,
              socket
              |> assign(:page_title, "Boutique · Stickers")
-             |> put_flash(:error, "Ce sticker partagé est introuvable.")
-             |> push_patch(to: ~p"/")}
+             |> put_flash(
+               :error,
+               "Ce sticker personnalisé a expiré (conservation 7 jours)."
+             )
+             |> push_patch(to: ~p"/boutique")}
+
+          _ ->
+            case Catalog.get_active_sticker_by_share_token(token) do
+              %{} = sticker ->
+                open_shared_catalog_sticker(socket, sticker)
+
+              nil ->
+                {:noreply,
+                 socket
+                 |> assign(:page_title, "Boutique · Stickers")
+                 |> put_flash(:error, "Ce sticker partagé est introuvable.")
+                 |> push_patch(to: ~p"/boutique")}
+            end
         end
 
       _ ->
@@ -270,7 +285,7 @@ defmodule StickerShopWeb.ShopLive do
       {:noreply,
        socket
        |> assign(:pending_shared_sticker, nil)
-       |> push_patch(to: ~p"/")}
+       |> push_patch(to: ~p"/boutique")}
     else
       {:noreply, socket}
     end
@@ -605,7 +620,7 @@ defmodule StickerShopWeb.ShopLive do
     socket = assign(socket, active_sticker: nil, active_custom_sticker: nil)
 
     if socket.assigns.live_action == :shared_sticker do
-      push_patch(socket, to: ~p"/")
+      push_patch(socket, to: ~p"/boutique")
     else
       socket
     end

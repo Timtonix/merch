@@ -21,7 +21,8 @@ defmodule StickerShopWeb.Router do
   scope "/", StickerShopWeb do
     pipe_through :browser
 
-    live "/", ShopLive, :index
+    live "/", ShopLive, :landing
+    live "/boutique", ShopLive, :index
     live "/creer", ShopLive, :customizer
     live "/s/:token", ShopLive, :shared_sticker
   end

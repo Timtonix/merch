@@ -421,5 +421,121 @@ defmodule StickerShop.CustomStickersTest do
       assert {:ok, rejected} = CustomStickers.reject_publication(custom2.id)
       assert rejected.publish_status == "rejected"
     end
+
+    test "7-day retention expires and purges old unordered or already-printed custom stickers while protecting unprinted orders, pending and approved ones" do
+      alias StickerShop.Repo
+
+      assert CustomStickers.retention_days() == 7
+
+      # 1. Fresh custom sticker (0 days old) -> 7 days remaining, kept on purge
+      {:ok, %{custom_sticker: fresh, sticker: fresh_sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "FRESH",
+          "image_data_url" => valid_png_data_url()
+        })
+
+      assert CustomStickers.days_remaining(fresh) == 7
+
+      # 2. Old unordered private custom sticker (8 days old) -> purged completely
+      {:ok, %{custom_sticker: old_unordered, sticker: old_unordered_sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "OLD UNORDERED",
+          "image_data_url" => valid_png_data_url()
+        })
+
+      # 3. Old custom sticker in an UNPRINTED (:pending) order -> preserved!
+      {:ok, %{custom_sticker: old_unprinted, sticker: old_unprinted_sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "OLD UNPRINTED",
+          "image_data_url" => valid_png_data_url()
+        })
+
+      {:ok, _pending_order} =
+        Orders.create_order(
+          %{customer_name: "En attente", customer_email: "pending@example.com"},
+          [%{sticker_id: old_unprinted_sticker.id, quantity: 1}]
+        )
+
+      # 4. Old custom sticker in a PRINTED (:printed) order -> files + custom_sticker purged, sticker & order_item kept!
+      {:ok, %{custom_sticker: old_printed, sticker: old_printed_sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "OLD PRINTED",
+          "image_data_url" => valid_png_data_url()
+        })
+
+      {:ok, printed_order} =
+        Orders.create_order(
+          %{customer_name: "Déjà imprimé", customer_email: "printed@example.com"},
+          [%{sticker_id: old_printed_sticker.id, quantity: 1}]
+        )
+
+      Orders.mark_orders_as_printed([printed_order.id])
+
+      # 5. Old custom sticker pending admin approval -> preserved!
+      {:ok, %{custom_sticker: old_pending}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "OLD PENDING",
+          "image_data_url" => valid_png_data_url()
+        })
+
+      {:ok, _} = CustomStickers.request_publication(old_pending.public_token, "general")
+
+      on_exit(fn ->
+        for cs <- [fresh, old_unordered, old_unprinted, old_printed, old_pending] do
+          ImageOptimizer.remove_uploaded_sticker(cs.source_image_path)
+          ImageOptimizer.remove_uploaded_sticker(cs.rendered_image_path)
+        end
+      end)
+
+      eight_days_ago = DateTime.utc_now() |> DateTime.add(-8, :day) |> DateTime.truncate(:second)
+
+      for id <- [old_unordered.id, old_unprinted.id, old_printed.id, old_pending.id] do
+        Repo.update_all(
+          from(c in CustomSticker, where: c.id == ^id),
+          set: [inserted_at: eight_days_ago]
+        )
+      end
+
+      old_unordered = Repo.get!(CustomSticker, old_unordered.id)
+      assert CustomStickers.days_remaining(old_unordered) == 0
+      assert CustomStickers.get_token_status(old_unordered.public_token) == :expired
+      assert is_nil(CustomStickers.get_by_token(old_unordered.public_token))
+
+      refute Enum.any?(
+               CustomStickers.list_by_tokens([old_unordered.public_token, fresh.public_token]),
+               &(&1.id == old_unordered.id)
+             )
+
+      {:ok, old_unordered_disk} =
+        ImageOptimizer.resolve_disk_path(old_unordered.rendered_image_path)
+
+      {:ok, old_printed_disk} = ImageOptimizer.resolve_disk_path(old_printed.rendered_image_path)
+
+      {:ok, old_unprinted_disk} =
+        ImageOptimizer.resolve_disk_path(old_unprinted.rendered_image_path)
+
+      assert File.exists?(old_unordered_disk)
+      assert File.exists?(old_printed_disk)
+      assert File.exists?(old_unprinted_disk)
+
+      assert {:ok, %{deleted_stickers: 1, expired_ordered: 1}} = CustomStickers.purge_expired()
+
+      # Unordered old -> completely removed
+      refute File.exists?(old_unordered_disk)
+      assert is_nil(Repo.get(CustomSticker, old_unordered.id))
+      assert is_nil(Catalog.get_sticker(old_unordered_sticker.id))
+
+      # Printed old -> files + custom_sticker removed, sticker & order_item preserved
+      refute File.exists?(old_printed_disk)
+      assert is_nil(Repo.get(CustomSticker, old_printed.id))
+      assert Catalog.get_sticker(old_printed_sticker.id) != nil
+
+      # Fresh, unprinted order, and pending admin approval -> all preserved!
+      assert File.exists?(old_unprinted_disk)
+      assert Repo.get(CustomSticker, fresh.id) != nil
+      assert Catalog.get_sticker(fresh_sticker.id) != nil
+      assert Repo.get(CustomSticker, old_unprinted.id) != nil
+      assert Repo.get(CustomSticker, old_pending.id) != nil
+    end
   end
 end

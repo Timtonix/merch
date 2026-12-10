@@ -27,6 +27,11 @@
         };
 
         const setTheme = (theme) => {
+          if (theme === "toggle") {
+            const cur = document.documentElement.getAttribute("data-theme") || "light";
+            setTheme(cur === "dark" ? "light" : "dark");
+            return;
+          }
           if (theme === "system" || theme === "dark" || theme === "light") {
             localStorage.setItem("phx:theme", theme);
           } else {

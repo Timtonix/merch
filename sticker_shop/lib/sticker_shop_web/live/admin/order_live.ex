@@ -25,7 +25,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:tab, :orders)
       |> assign(:status_filter, :pending)
       |> refresh_stats()
-      |> assign(:orders, Orders.list_pending_orders())
+      |> assign(:admin_order_search, "")
+      |> refresh_orders(:pending)
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
       |> assign(:stickers, stickers)
@@ -102,6 +103,22 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
   def handle_event("filter_status", %{"status" => status}, socket) do
     {:noreply, push_patch(socket, to: ~p"/admin?tab=orders&status=#{status}")}
+  end
+
+  def handle_event("admin_search_orders", %{"query" => query}, socket) do
+    filtered = visible_orders(socket.assigns.orders, query)
+
+    {:noreply,
+     socket
+     |> assign(:admin_order_search, query)
+     |> assign(:filtered_orders, filtered)}
+  end
+
+  def handle_event("clear_order_search", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:admin_order_search, "")
+     |> assign(:filtered_orders, socket.assigns.orders)}
   end
 
   def handle_event("update_status", %{"order_id" => id, "status" => status}, socket) do
@@ -1403,16 +1420,37 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> refresh_orders(socket.assigns.status_filter)
   end
 
-  defp refresh_orders(socket, :all), do: assign(socket, :orders, Orders.list_orders())
+  defp refresh_orders(socket, filter) do
+    orders =
+      case filter do
+        :all -> Orders.list_orders()
+        :unpaid -> Orders.list_orders(payment: :unpaid)
+        :paid -> Orders.list_orders(payment: :paid)
+        status when is_atom(status) -> Orders.list_orders(status: status)
+      end
 
-  defp refresh_orders(socket, :unpaid),
-    do: assign(socket, :orders, Orders.list_orders(payment: :unpaid))
+    search = Map.get(socket.assigns, :admin_order_search, "")
 
-  defp refresh_orders(socket, :paid),
-    do: assign(socket, :orders, Orders.list_orders(payment: :paid))
+    socket
+    |> assign(:orders, orders)
+    |> assign(:filtered_orders, visible_orders(orders, search))
+  end
 
-  defp refresh_orders(socket, status) when is_atom(status) do
-    assign(socket, :orders, Orders.list_orders(status: status))
+  defp visible_orders(orders, query) do
+    q = query |> to_string() |> String.trim() |> String.downcase()
+
+    if q == "" do
+      orders
+    else
+      clean_id = String.trim_leading(q, "#")
+
+      Enum.filter(orders, fn o ->
+        Integer.to_string(o.id) == clean_id or
+          String.contains?(String.downcase(o.customer_name || ""), q) or
+          String.contains?(String.downcase(o.customer_email || ""), q) or
+          String.contains?(String.downcase(o.notes || ""), q)
+      end)
+    end
   end
 
   defp parse_price_cents(nil), do: {:error, "Le prix est requis"}

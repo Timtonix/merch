@@ -306,8 +306,8 @@ export const MyCreationsSync = {
 export const CustomStickerEditor = {
   mounted() {
     this.state = {
-      topText: "MON STICKER",
-      bottomText: "FAIT MAISON",
+      topText: "VOTRE STICKER",
+      bottomText: "ANTIFASCISTE",
       textStyle: "white",
       bgRemoved: false,
       innerBgColor: "#ffffff",

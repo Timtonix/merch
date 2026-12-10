@@ -88,13 +88,30 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert Catalog.get_sticker!(sticker.id).active == false
   end
 
-  test "updates individual order status", %{conn: conn, order1: order1} do
+  test "updates individual order status, searches orders, and renders clean French badges + overflow menu",
+       %{conn: conn, order1: order1, order2: order2} do
     conn = admin_conn(conn)
-    {:ok, view, _html} = live(conn, ~p"/admin")
+    {:ok, view, html} = live(conn, ~p"/admin")
 
-    # Order 1 has pending status, click "-> Imprimée"
+    refute html =~ "(pending)"
+    assert has_element?(view, "#order-actions-menu-#{order1.id}")
+    assert has_element?(view, "#download-order-#{order1.id}-pdf-btn")
+    assert has_element?(view, "#print-order-#{order1.id}-btn")
+
+    # Recherche par nom ou #ID
     view
-    |> element("#order-card-#{order1.id} button", "-> Imprimée")
+    |> form("#admin-order-search-form", %{"query" => "##{order2.id}"})
+    |> render_change()
+
+    assert has_element?(view, "#order-card-#{order2.id}")
+    refute has_element?(view, "#order-card-#{order1.id}")
+
+    view |> element("#clear-order-search-btn") |> render_click()
+    assert has_element?(view, "#order-card-#{order1.id}")
+
+    # Order 1 has pending status -> click #mark-printed-#{order1.id}
+    view
+    |> element("#mark-printed-#{order1.id}")
     |> render_click()
 
     assert Orders.get_order!(order1.id).status == :printed
