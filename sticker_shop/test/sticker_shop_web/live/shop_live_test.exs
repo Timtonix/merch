@@ -923,7 +923,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(landing_view, "#nav-gallery-link")
     assert has_element?(landing_view, "#mobile-nav-gallery-link")
 
-    # Vérifie d'abord la navigation /boutique -> ajout sticker -> puis /galerie (panier unifié)
+    # Vérifie d'abord la navigation /boutique -> ajout sticker -> puis /galerie via patch (panier unifié)
     landing_view |> element("#landing-shop-cta") |> render_click()
     assert_patch(landing_view, ~p"/boutique")
     landing_view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
@@ -931,25 +931,87 @@ defmodule StickerShopWeb.ShopLiveTest do
     landing_view |> element("#close-sticker-modal-btn") |> render_click()
     assert has_element?(landing_view, "#cart-count", "1")
 
-    # Passe sur /galerie via live_redirect depuis la navbar
-    assert {:error, {:live_redirect, %{to: "/galerie"}}} =
-             landing_view |> element("#nav-gallery-link") |> render_click()
+    # Passe sur /galerie via patch depuis la navbar sans perdre le panier
+    landing_view |> element("#nav-gallery-link") |> render_click()
+    assert_patch(landing_view, ~p"/galerie")
+    assert has_element?(landing_view, "#cart-count", "1")
 
-    {:ok, gallery_view, _html} = live(conn, ~p"/galerie")
-    assert has_element?(gallery_view, "#merch-tile-#{lino.id}")
-    gallery_view |> element("#gallery-filter-preorder") |> render_click()
-    assert has_element?(gallery_view, "#merch-tile-#{lino.id}")
+    assert has_element?(landing_view, "#merch-tile-#{lino.id}")
+    landing_view |> element("#gallery-filter-preorder") |> render_click()
+    assert has_element?(landing_view, "#merch-tile-#{lino.id}")
 
     # Ouvre la fiche produit riche avec multi-photos
-    gallery_view |> element("#merch-tile-#{lino.id}") |> render_click()
-    assert has_element?(gallery_view, "#merch-modal-details")
-    assert has_element?(gallery_view, "#modal-photo-thumb-1")
-    gallery_view |> element("#modal-photo-thumb-1") |> render_click()
+    landing_view |> element("#merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(landing_view, "#merch-modal-details")
+    assert has_element?(landing_view, "#modal-photo-thumb-1")
+    landing_view |> element("#modal-photo-thumb-1") |> render_click()
 
-    # Ajoute 2 exemplaires (plafonné au stock = 2)
-    gallery_view |> element("#modal-quick-add-btn") |> render_click()
-    gallery_view |> element("#sticker-inc-#{lino.id}") |> render_click()
-    assert has_element?(gallery_view, "#sticker-qty-#{lino.id}", "2")
-    assert has_element?(gallery_view, "#cart-count", "2")
+    # Ajoute 2 exemplaires (plafonné au stock = 2) -> total panier unifié = 3
+    landing_view |> element("#modal-quick-add-btn") |> render_click()
+    landing_view |> element("#sticker-inc-#{lino.id}") |> render_click()
+    assert has_element?(landing_view, "#sticker-qty-#{lino.id}", "2")
+    assert has_element?(landing_view, "#cart-count", "3")
+  end
+
+  test "restores persisted cart via restore_cart event, clamps to stock, ignores inactive items and pushes cart_updated",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Stock 2",
+        product_type: "art",
+        unit_price_cents: 1000,
+        stock_quantity: 2,
+        image_path: "/images/insantifa.png"
+      })
+
+    {:ok, inactive} =
+      Catalog.create_sticker(%{
+        name: "Inactif",
+        unit_price_cents: 20,
+        image_path: "/images/stickers/hex.svg",
+        width_mm: 60,
+        height_mm: 60,
+        active: false
+      })
+
+    {:ok, view1, _html} = live(conn, ~p"/boutique")
+    view1 |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    view1 |> element("#modal-quick-add-btn") |> render_click()
+
+    assert_push_event(view1, "cart_updated", %{
+      items: [%{sticker_id: phoenix_id, format: "standard_6x6", quantity: 1}]
+    })
+
+    assert phoenix_id == phoenix.id
+
+    # Nouvelle session : restaure depuis le payload localStorage
+    {:ok, view2, _html} = live(conn, ~p"/boutique")
+
+    render_hook(view2, "restore_cart", %{
+      "items" => [
+        %{"sticker_id" => phoenix.id, "format" => "standard_6x6", "quantity" => 2},
+        %{"sticker_id" => lino.id, "format" => "standard_6x6", "quantity" => 9},
+        %{"sticker_id" => inactive.id, "format" => "standard_6x6", "quantity" => 1}
+      ],
+      "promo_code" => nil
+    })
+
+    # 2 phoenix + 2 linos (plafonné au stock 2), inactive ignoré -> 4 articles
+    assert has_element?(view2, "#cart-count", "4")
+
+    view2
+    |> form("#checkout-form",
+      checkout: %{first_name: "Nora", last_name: "Cart", email: "nora@example.com"}
+    )
+    |> render_submit()
+
+    assert_push_event(view2, "cart_updated", %{items: [], promo_code: nil})
+  end
+
+  test "root layout loads app.js as an ES module for code splitting", %{conn: conn} do
+    conn = get(conn, ~p"/")
+    body = html_response(conn, 200)
+    assert body =~ ~s(type="module")
+    assert body =~ ~s(/assets/js/app.js)
   end
 end

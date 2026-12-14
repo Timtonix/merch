@@ -6,6 +6,8 @@ defmodule StickerShop.Catalog.Category do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias StickerShop.Security.PasswordHasher
+
   schema "categories" do
     field :slug, :string
     field :name, :string
@@ -22,15 +24,32 @@ defmodule StickerShop.Catalog.Category do
     |> validate_required([:name, :slug])
     |> validate_length(:name, min: 1, max: 60)
     |> validate_length(:slug, min: 1, max: 60)
-    |> validate_Exclusion()
+    |> validate_exclusion_slug()
     |> unique_constraint(:slug, message: "cette catégorie existe déjà")
+    |> maybe_hash_password()
   end
 
-  defp validate_Exclusion(changeset) do
+  defp validate_exclusion_slug(changeset) do
     validate_exclusion(changeset, :slug, ["all"],
       message: "le nom « all » est réservé au filtre global"
     )
   end
+
+  defp maybe_hash_password(%Ecto.Changeset{valid?: true} = changeset) do
+    case get_change(changeset, :password) do
+      pwd when is_binary(pwd) and pwd != "" ->
+        if PasswordHasher.hashed?(pwd) do
+          changeset
+        else
+          put_change(changeset, :password, PasswordHasher.hash(pwd))
+        end
+
+      _ ->
+        changeset
+    end
+  end
+
+  defp maybe_hash_password(changeset), do: changeset
 
   defp normalize_fields(changeset) do
     name = get_field(changeset, :name) |> normalize_string()
@@ -95,10 +114,14 @@ defmodule StickerShop.Catalog.Category do
     env_pwd = System.get_env("BICUS_PASSWORD")
 
     cond do
-      is_binary(db_pwd) and trimmed == String.trim(db_pwd) ->
+      trimmed == "" ->
+        false
+
+      is_binary(db_pwd) and PasswordHasher.verify(trimmed, String.trim(db_pwd)) ->
         true
 
-      is_binary(env_pwd) and String.trim(env_pwd) != "" and trimmed == String.trim(env_pwd) ->
+      is_binary(env_pwd) and String.trim(env_pwd) != "" and
+          PasswordHasher.verify(trimmed, String.trim(env_pwd)) ->
         true
 
       true ->
@@ -108,7 +131,8 @@ defmodule StickerShop.Catalog.Category do
 
   def valid_password?(%__MODULE__{password: db_pwd}, input_pwd)
       when is_binary(db_pwd) and is_binary(input_pwd) do
-    String.trim(input_pwd) == String.trim(db_pwd)
+    trimmed = String.trim(input_pwd)
+    trimmed != "" and PasswordHasher.verify(trimmed, String.trim(db_pwd))
   end
 
   def valid_password?(_, _), do: false

@@ -39,3 +39,6 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# Disable rate limiting during general test runs; RateLimiterTest toggles this explicitly
+config :sticker_shop, :rate_limiting_enabled, false

@@ -2,7 +2,14 @@ const CACHE_NAME = "sticker-shop-assets-v1";
 
 function isCacheableRequest(url) {
   if (url.origin === self.location.origin) {
-    return url.pathname.startsWith("/fonts/");
+    if (url.pathname.startsWith("/fonts/")) return true;
+    if (
+      url.pathname.startsWith("/assets/js/") &&
+      !/^\/assets\/js\/app(?:-[A-Za-z0-9_-]+)?\.js$/.test(url.pathname)
+    ) {
+      return true;
+    }
+    return false;
   }
 
   return (

@@ -32,6 +32,7 @@ defmodule StickerShopWeb.Layouts do
     doc: "the current [scope](https://phoenix.hexdocs.pm/scopes.html)"
 
   attr :max_width_class, :string, default: "max-w-2xl"
+  attr :in_shop_live, :boolean, default: false
 
   slot :inner_block, required: true
 
@@ -56,33 +57,36 @@ defmodule StickerShopWeb.Layouts do
         <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <!-- Navigation Desktop -->
           <nav class="hidden md:flex items-center gap-2">
-            <.link
+            <.shop_nav_link
               id="nav-shop-link"
-              navigate={~p"/boutique"}
+              to={~p"/boutique"}
+              in_shop_live={@in_shop_live}
               class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
               <.icon name="hero-squares-2x2" class="size-3.5" />
               <span>Stickers</span>
-            </.link>
+            </.shop_nav_link>
 
-            <.link
+            <.shop_nav_link
               id="nav-gallery-link"
-              navigate={~p"/galerie"}
+              to={~p"/galerie"}
+              in_shop_live={@in_shop_live}
               class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-200/90 bg-indigo-50/90 px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-900/70"
             >
               <.icon name="hero-photo" class="size-3.5" />
               <span>Galerie & Merch</span>
-            </.link>
+            </.shop_nav_link>
 
-            <.link
+            <.shop_nav_link
               id="nav-create-link"
-              navigate={~p"/creer"}
+              to={~p"/creer"}
+              in_shop_live={@in_shop_live}
               title="Créer un sticker rond personnalisé"
               class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-300/90 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/70"
             >
               <.icon name="hero-sparkles" class="size-3.5" />
               <span>Créer</span>
-            </.link>
+            </.shop_nav_link>
 
             <a
               id="nav-admin-link"
@@ -115,35 +119,38 @@ defmodule StickerShopWeb.Layouts do
         class="hidden border-t border-zinc-200/80 bg-base-100/95 px-3 py-3 backdrop-blur-md md:hidden dark:border-zinc-800"
       >
         <div class="grid grid-cols-2 gap-2">
-          <.link
+          <.shop_nav_link
             id="mobile-nav-shop-link"
-            navigate={~p"/boutique"}
+            to={~p"/boutique"}
+            in_shop_live={@in_shop_live}
             phx-click={JS.hide(to: "#mobile-nav-menu")}
             class="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-bold text-zinc-800 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           >
             <.icon name="hero-squares-2x2" class="size-4 text-zinc-500" />
             <span>Stickers</span>
-          </.link>
+          </.shop_nav_link>
 
-          <.link
+          <.shop_nav_link
             id="mobile-nav-gallery-link"
-            navigate={~p"/galerie"}
+            to={~p"/galerie"}
+            in_shop_live={@in_shop_live}
             phx-click={JS.hide(to: "#mobile-nav-menu")}
             class="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-3 py-2.5 text-xs font-bold text-indigo-900 shadow-2xs dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
           >
             <.icon name="hero-photo" class="size-4 text-indigo-600 dark:text-indigo-400" />
             <span>Galerie & Merch</span>
-          </.link>
+          </.shop_nav_link>
 
-          <.link
+          <.shop_nav_link
             id="mobile-nav-create-link"
-            navigate={~p"/creer"}
+            to={~p"/creer"}
+            in_shop_live={@in_shop_live}
             phx-click={JS.hide(to: "#mobile-nav-menu")}
             class="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3 py-2.5 text-xs font-bold text-emerald-900 shadow-2xs dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
           >
             <.icon name="hero-sparkles" class="size-4 text-emerald-600 dark:text-emerald-400" />
             <span>Créer un sticker</span>
-          </.link>
+          </.shop_nav_link>
 
           <a
             id="mobile-nav-admin-link"
@@ -164,6 +171,27 @@ defmodule StickerShopWeb.Layouts do
     </main>
 
     <.flash_group flash={@flash} />
+    """
+  end
+
+  attr :to, :string, required: true
+  attr :in_shop_live, :boolean, default: false
+  attr :rest, :global, include: ~w(id class title phx-click)
+  slot :inner_block, required: true
+
+  defp shop_nav_link(%{in_shop_live: true} = assigns) do
+    ~H"""
+    <.link patch={@to} {@rest}>
+      {render_slot(@inner_block)}
+    </.link>
+    """
+  end
+
+  defp shop_nav_link(assigns) do
+    ~H"""
+    <.link navigate={@to} {@rest}>
+      {render_slot(@inner_block)}
+    </.link>
     """
   end
 

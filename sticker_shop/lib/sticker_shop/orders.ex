@@ -10,7 +10,7 @@ defmodule StickerShop.Orders do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Formats
   alias StickerShop.Catalog.Sticker
-  alias StickerShop.Orders.{Order, OrderItem, OrderNotifier}
+  alias StickerShop.Orders.{Order, OrderItem, OrderNotifier, PrintBatch}
   alias StickerShop.Printing.SheetPacker
   alias StickerShop.Promotions
 
@@ -19,7 +19,7 @@ defmodule StickerShop.Orders do
   def list_orders(criteria \\ []) do
     base_query =
       from o in Order,
-        order_by: [desc: o.inserted_at],
+        order_by: [desc: o.inserted_at, desc: o.id],
         preload: [order_items: :sticker]
 
     Enum.reduce(criteria, base_query, fn
@@ -33,10 +33,50 @@ defmodule StickerShop.Orders do
       {:payment, :paid}, query ->
         from q in query, where: q.paid == true and q.status != :cancelled
 
+      {:search, raw_query}, query when is_binary(raw_query) ->
+        apply_order_search(query, raw_query)
+
+      {:limit, n}, query when is_integer(n) and n > 0 ->
+        from q in query, limit: ^n
+
+      {:offset, n}, query when is_integer(n) and n >= 0 ->
+        from q in query, offset: ^n
+
       _, query ->
         query
     end)
     |> Repo.all()
+  end
+
+  defp apply_order_search(query, raw_query) do
+    trimmed = String.trim(raw_query)
+
+    if trimmed == "" do
+      query
+    else
+      escaped =
+        trimmed
+        |> String.replace("\\", "\\\\")
+        |> String.replace("%", "\\%")
+        |> String.replace("_", "\\_")
+
+      like = "%#{escaped}%"
+      clean_id = String.trim_leading(trimmed, "#")
+
+      case Integer.parse(clean_id) do
+        {order_id, ""} ->
+          from q in query,
+            where:
+              q.id == ^order_id or ilike(q.customer_name, ^like) or
+                ilike(q.customer_email, ^like) or ilike(coalesce(q.notes, ""), ^like)
+
+        _ ->
+          from q in query,
+            where:
+              ilike(q.customer_name, ^like) or ilike(q.customer_email, ^like) or
+                ilike(coalesce(q.notes, ""), ^like)
+      end
+    end
   end
 
   def list_pending_orders do
@@ -68,7 +108,7 @@ defmodule StickerShop.Orders do
   end
 
   def mark_orders_as_printed(ids) when is_list(ids) do
-    orders_to_notify =
+    orders_to_print =
       Repo.all(
         from o in Order,
           where: o.id in ^ids and o.status != :printed,
@@ -77,12 +117,36 @@ defmodule StickerShop.Orders do
       )
 
     now = DateTime.utc_now() |> DateTime.truncate(:second)
+    pages = SheetPacker.estimate_pages_for_orders(orders_to_print)
+    stickers_count = count_sticker_only_items(orders_to_print)
+    unit_cost = sheet_cost_cents()
 
-    {count, result} =
-      from(o in Order, where: o.id in ^ids)
-      |> Repo.update_all(set: [status: :printed, updated_at: now])
+    {:ok, {count, result}} =
+      Repo.transaction(fn ->
+        if orders_to_print != [] and pages > 0 do
+          batch =
+            Repo.insert!(%PrintBatch{
+              pages_count: pages,
+              sheet_cost_cents: unit_cost,
+              total_cost_cents: pages * unit_cost,
+              stickers_count: stickers_count,
+              printed_at: now
+            })
 
-    Enum.each(orders_to_notify, fn order ->
+          target_ids = Enum.map(orders_to_print, & &1.id)
+
+          {updated_count, res} =
+            from(o in Order, where: o.id in ^target_ids)
+            |> Repo.update_all(set: [status: :printed, print_batch_id: batch.id, updated_at: now])
+
+          {updated_count, res}
+        else
+          from(o in Order, where: o.id in ^ids)
+          |> Repo.update_all(set: [status: :printed, updated_at: now])
+        end
+      end)
+
+    Enum.each(orders_to_print, fn order ->
       OrderNotifier.deliver_order_printed(%{order | status: :printed, updated_at: now})
     end)
 
@@ -167,10 +231,44 @@ defmodule StickerShop.Orders do
 
   def update_order_status(%Order{} = order, status) do
     previous_status = order.status
+    order = Repo.preload(order, order_items: :sticker)
 
-    case order
-         |> Order.changeset(%{status: status})
-         |> Repo.update() do
+    result =
+      Repo.transaction(fn ->
+        changeset = Order.changeset(order, %{status: status})
+
+        changeset =
+          if status == :printed and previous_status != :printed and is_nil(order.print_batch_id) do
+            pages = SheetPacker.estimate_pages_for_orders([order])
+
+            if pages > 0 do
+              unit_cost = sheet_cost_cents()
+              now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+              batch =
+                Repo.insert!(%PrintBatch{
+                  pages_count: pages,
+                  sheet_cost_cents: unit_cost,
+                  total_cost_cents: pages * unit_cost,
+                  stickers_count: count_sticker_only_items([order]),
+                  printed_at: now
+                })
+
+              Ecto.Changeset.put_change(changeset, :print_batch_id, batch.id)
+            else
+              changeset
+            end
+          else
+            changeset
+          end
+
+        case Repo.update(changeset) do
+          {:ok, updated} -> updated
+          {:error, err} -> Repo.rollback(err)
+        end
+      end)
+
+    case result do
       {:ok, updated} ->
         updated = Repo.preload(updated, order_items: :sticker)
 
@@ -184,8 +282,8 @@ defmodule StickerShop.Orders do
 
         {:ok, updated}
 
-      error ->
-        error
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -248,11 +346,38 @@ defmodule StickerShop.Orders do
     printed_orders = Enum.filter(non_cancelled, &(&1.status in [:printed, :fulfilled]))
 
     pending_pages = SheetPacker.estimate_pages_for_orders(pending_orders)
-    printed_pages = SheetPacker.estimate_pages_for_orders(printed_orders)
-    total_pages = pending_pages + printed_pages
-
     pending_cost_cents = pending_pages * unit_cost_cents
-    printed_cost_cents = printed_pages * unit_cost_cents
+
+    {batched_orders, legacy_printed_orders} =
+      Enum.split_with(printed_orders, &(not is_nil(&1.print_batch_id)))
+
+    batch_ids =
+      batched_orders
+      |> Enum.map(& &1.print_batch_id)
+      |> Enum.uniq()
+
+    batches =
+      if batch_ids == [] do
+        []
+      else
+        Repo.all(from pb in PrintBatch, where: pb.id in ^batch_ids)
+      end
+
+    batched_pages = Enum.reduce(batches, 0, &(&1.pages_count + &2))
+
+    batched_cost_cents =
+      if Keyword.has_key?(opts, :sheet_cost_cents) do
+        batched_pages * unit_cost_cents
+      else
+        Enum.reduce(batches, 0, &(&1.total_cost_cents + &2))
+      end
+
+    legacy_pages = SheetPacker.estimate_pages_for_orders(legacy_printed_orders)
+    legacy_cost_cents = legacy_pages * unit_cost_cents
+
+    printed_pages = batched_pages + legacy_pages
+    printed_cost_cents = batched_cost_cents + legacy_cost_cents
+    total_pages = pending_pages + printed_pages
 
     merch_cost_cents =
       Enum.reduce(non_cancelled, 0, fn order, acc ->
@@ -441,4 +566,182 @@ defmodule StickerShop.Orders do
   end
 
   defp parse_positive_integer(_), do: {:error, :invalid_quantity}
+
+  @doc """
+  Computes admin dashboard metrics using SQL aggregations and persisted `PrintBatch`
+  records, only loading pending or legacy unbatched orders for sheet packing.
+  """
+  def dashboard_stats do
+    unit_cost_cents = sheet_cost_cents()
+
+    status_counts =
+      Repo.all(
+        from o in Order,
+          group_by: o.status,
+          select: {o.status, count(o.id)}
+      )
+      |> Map.new()
+
+    all_orders_count = Enum.reduce(status_counts, 0, fn {_k, v}, acc -> acc + v end)
+    pending_orders_count = Map.get(status_counts, :pending, 0)
+    printed_orders_count = Map.get(status_counts, :printed, 0)
+    fulfilled_orders_count = Map.get(status_counts, :fulfilled, 0)
+    cancelled_orders_count = Map.get(status_counts, :cancelled, 0)
+
+    payment_rows =
+      Repo.all(
+        from o in Order,
+          where: o.status != :cancelled,
+          group_by: [o.paid, o.payment_method],
+          select: {o.paid, o.payment_method, count(o.id), coalesce(sum(o.total_cents), 0)}
+      )
+
+    {paid_cents, unpaid_cents, paid_count, unpaid_count, by_method} =
+      Enum.reduce(
+        payment_rows,
+        {0, 0, 0, 0, %{"cash" => 0, "wero" => 0, "rib" => 0, "other" => 0}},
+        fn {paid, method, cnt, sum_val}, {p_cents, u_cents, p_cnt, u_cnt, methods} ->
+          amount = to_int(sum_val)
+
+          if paid do
+            key = if method in Order.payment_methods(), do: method, else: "other"
+
+            {p_cents + amount, u_cents, p_cnt + cnt, u_cnt,
+             Map.update!(methods, key, &(&1 + amount))}
+          else
+            {p_cents, u_cents + amount, p_cnt, u_cnt + cnt, methods}
+          end
+        end
+      )
+
+    revenue_cents = paid_cents + unpaid_cents
+    paid_percent = if revenue_cents > 0, do: round(paid_cents * 100 / revenue_cents), else: 0
+
+    payment_summary = %{
+      paid_cents: paid_cents,
+      unpaid_cents: unpaid_cents,
+      total_cents: revenue_cents,
+      paid_count: paid_count,
+      unpaid_count: unpaid_count,
+      paid_percent: paid_percent,
+      by_method: by_method
+    }
+
+    pending_orders =
+      Repo.all(
+        from o in Order,
+          where: o.status in [:pending, :confirmed],
+          preload: [order_items: :sticker]
+      )
+
+    pending_stickers_count =
+      pending_orders
+      |> Enum.filter(&(&1.status == :pending))
+      |> count_stickers_in_orders()
+
+    pending_pages = SheetPacker.estimate_pages_for_orders(pending_orders)
+    pending_cost_cents = pending_pages * unit_cost_cents
+
+    printed_batch_ids =
+      Repo.all(
+        from o in Order,
+          where: o.status in [:printed, :fulfilled] and not is_nil(o.print_batch_id),
+          distinct: true,
+          select: o.print_batch_id
+      )
+
+    {batched_pages, batched_cost_cents} =
+      if printed_batch_ids == [] do
+        {0, 0}
+      else
+        {pages_val, cost_val} =
+          Repo.one(
+            from pb in PrintBatch,
+              where: pb.id in ^printed_batch_ids,
+              select: {coalesce(sum(pb.pages_count), 0), coalesce(sum(pb.total_cost_cents), 0)}
+          )
+
+        {to_int(pages_val), to_int(cost_val)}
+      end
+
+    legacy_printed_orders =
+      Repo.all(
+        from o in Order,
+          where: o.status in [:printed, :fulfilled] and is_nil(o.print_batch_id),
+          preload: [order_items: :sticker]
+      )
+
+    legacy_pages = SheetPacker.estimate_pages_for_orders(legacy_printed_orders)
+    legacy_cost_cents = legacy_pages * unit_cost_cents
+
+    printed_pages = batched_pages + legacy_pages
+    printed_cost_cents = batched_cost_cents + legacy_cost_cents
+    total_pages = pending_pages + printed_pages
+
+    merch_cost_cents =
+      Repo.one(
+        from oi in OrderItem,
+          join: o in assoc(oi, :order),
+          join: s in assoc(oi, :sticker),
+          where: o.status != :cancelled and s.product_type in ["art", "merch"],
+          select: coalesce(sum(oi.quantity * coalesce(s.unit_cost_cents, 0)), 0)
+      )
+      |> to_int()
+
+    total_cost_cents = pending_cost_cents + printed_cost_cents + merch_cost_cents
+    net_profit_cents = revenue_cents - total_cost_cents
+    cash_balance_cents = paid_cents - total_cost_cents
+
+    margin_percent =
+      if revenue_cents > 0, do: round(net_profit_cents * 100 / revenue_cents), else: 0
+
+    cost_summary = %{
+      sheet_cost_cents: unit_cost_cents,
+      pending_pages: pending_pages,
+      pending_cost_cents: pending_cost_cents,
+      printed_pages: printed_pages,
+      printed_cost_cents: printed_cost_cents,
+      merch_cost_cents: merch_cost_cents,
+      total_pages: total_pages,
+      total_cost_cents: total_cost_cents,
+      revenue_cents: revenue_cents,
+      paid_cents: paid_cents,
+      net_profit_cents: net_profit_cents,
+      cash_balance_cents: cash_balance_cents,
+      margin_percent: margin_percent
+    }
+
+    %{
+      all_orders_count: all_orders_count,
+      pending_orders_count: pending_orders_count,
+      printed_orders_count: printed_orders_count,
+      fulfilled_orders_count: fulfilled_orders_count,
+      cancelled_orders_count: cancelled_orders_count,
+      unpaid_orders_count: unpaid_count,
+      paid_orders_count: paid_count,
+      pending_stickers_count: pending_stickers_count,
+      estimated_pages: pending_pages,
+      payment_summary: payment_summary,
+      cost_summary: cost_summary
+    }
+  end
+
+  defp count_sticker_only_items(orders) when is_list(orders) do
+    Enum.reduce(orders, 0, fn order, acc ->
+      order_count =
+        Enum.reduce(order.order_items || [], 0, fn item, item_acc ->
+          if item.sticker && Sticker.merch_item?(item.sticker) do
+            item_acc
+          else
+            item_acc + item.quantity
+          end
+        end)
+
+      acc + order_count
+    end)
+  end
+
+  defp to_int(%Decimal{} = val), do: Decimal.to_integer(val)
+  defp to_int(val) when is_integer(val), do: val
+  defp to_int(_), do: 0
 end

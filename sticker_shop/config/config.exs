@@ -9,7 +9,8 @@ import Config
 
 config :sticker_shop,
   ecto_repos: [StickerShop.Repo],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  env: config_env()
 
 # Configure the endpoint
 config :sticker_shop, StickerShopWeb.Endpoint,
@@ -41,7 +42,7 @@ config :esbuild,
   version: "0.25.4",
   sticker_shop: [
     args:
-      ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js --bundle --splitting --format=esm --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{
       "NODE_PATH" => [

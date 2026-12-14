@@ -442,4 +442,71 @@ defmodule StickerShop.OrdersTest do
       assert Catalog.get_sticker!(lino.id).stock_quantity == 2
     end
   end
+
+  describe "print_batches, dashboard_stats and SQL search/pagination" do
+    @tag :phase4
+    test "records exact PrintBatch sheet costs per print run and supports SQL stats and pagination" do
+      {:ok, sticker} =
+        Catalog.create_sticker(%{
+          name: "Phoenix Batch",
+          unit_price_cents: 200,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, o1} =
+        Orders.create_order(
+          %{customer_name: "Alice Batch", customer_email: "alice.b@example.com"},
+          [%{sticker_id: sticker.id, quantity: 2}]
+        )
+
+      {:ok, o2} =
+        Orders.create_order(
+          %{customer_name: "Bob Batch", customer_email: "bob.b@example.com"},
+          [%{sticker_id: sticker.id, quantity: 2}]
+        )
+
+      {:ok, o3} =
+        Orders.create_order(
+          %{customer_name: "Charlie Pending", customer_email: "charlie@example.com"},
+          [%{sticker_id: sticker.id, quantity: 1}]
+        )
+
+      # Deux tirages séparés de 2 stickers chacun -> 2 PrintBatch distincts = 2 feuilles (280c)
+      {1, _} = Orders.mark_orders_as_printed([o1.id])
+      {1, _} = Orders.mark_orders_as_printed([o2.id])
+
+      o1_reloaded = Orders.get_order!(o1.id)
+      o2_reloaded = Orders.get_order!(o2.id)
+      assert not is_nil(o1_reloaded.print_batch_id)
+      assert not is_nil(o2_reloaded.print_batch_id)
+      assert o1_reloaded.print_batch_id != o2_reloaded.print_batch_id
+
+      # Total = 2 feuilles imprimées (280c) + 1 feuille en attente pour o3 (140c) = 420c
+      summary = Orders.cost_summary(Orders.list_orders())
+      assert summary.printed_pages == 2
+      assert summary.printed_cost_cents == 280
+      assert summary.pending_pages == 1
+      assert summary.total_cost_cents == 420
+
+      # Agrégations SQL dashboard_stats/0
+      stats = Orders.dashboard_stats()
+      assert stats.all_orders_count == 3
+      assert stats.pending_orders_count == 1
+      assert stats.printed_orders_count == 2
+      assert stats.pending_stickers_count == 1
+      assert stats.cost_summary.total_cost_cents == 420
+
+      # Recherche SQL + pagination limit/offset
+      assert [found_alice] = Orders.list_orders(search: "alice.b")
+      assert found_alice.id == o1.id
+
+      page1 = Orders.list_orders(limit: 2, offset: 0)
+      page2 = Orders.list_orders(limit: 2, offset: 2)
+      assert length(page1) == 2
+      assert length(page2) == 1
+      assert hd(page2).id != o3.id or length(page1 ++ page2) == 3
+    end
+  end
 end

@@ -22,6 +22,7 @@ defmodule StickerShop.Orders.Order do
     field :payment_method, :string
     field :notes, :string
 
+    belongs_to :print_batch, StickerShop.Orders.PrintBatch
     has_many :order_items, StickerShop.Orders.OrderItem
 
     timestamps(type: :utc_datetime)

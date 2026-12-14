@@ -16,6 +16,7 @@ defmodule StickerShop.Application do
       StickerShop.Repo,
       {DNSCluster, query: Application.get_env(:sticker_shop, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: StickerShop.PubSub},
+      StickerShop.RateLimiter,
       # Start a worker by calling: StickerShop.Worker.start_link(arg)
       # {StickerShop.Worker, arg},
       # Start to serve requests, typically the last entry
