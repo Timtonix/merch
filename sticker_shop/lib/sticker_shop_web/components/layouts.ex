@@ -37,7 +37,7 @@ defmodule StickerShopWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="sticky top-0 z-40 border-b border-zinc-200/80 bg-base-100/80 backdrop-blur-md dark:border-zinc-800">
+    <header class="sticky top-0 z-40 overflow-x-clip border-b border-zinc-200/80 bg-base-100/80 backdrop-blur-md dark:border-zinc-800">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3 lg:px-8">
         <.link navigate={~p"/"} class="group flex min-w-0 items-center gap-2 sm:gap-3">
           <img
@@ -45,7 +45,7 @@ defmodule StickerShopWeb.Layouts do
             alt="Logo"
             class="size-8 shrink-0 rounded-xl object-contain transition group-hover:scale-105 sm:size-10 sm:rounded-2xl"
           />
-          <span class="min-w-0 leading-tight">
+          <span class="hidden min-[430px]:block min-w-0 leading-tight">
             <span class="block truncate text-sm font-semibold tracking-tight">Timtomerch</span>
             <span class="hidden sm:block text-xs text-zinc-500">
               Stickers · impression à la demande

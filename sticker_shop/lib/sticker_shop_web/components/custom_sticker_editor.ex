@@ -128,6 +128,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
       <section
         id="custom-sticker-editor"
         phx-hook="CustomStickerEditor"
+        phx-update="ignore"
         class="rounded-3xl border border-zinc-200/80 bg-white p-4 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900"
       >
         <div class="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -150,7 +151,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
 
             <!-- Contrôles Zoom & Recentrer -->
             <div class="space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
-              <div class="flex items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span class="font-semibold text-zinc-700 dark:text-zinc-200">Zoom photo</span>
                 <div class="flex items-center gap-1.5">
                   <span
@@ -431,13 +432,16 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="size-7 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
                     style={"background-color: #{hex};"}
                   />
-                  <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                  <label
+                    for="custom-inner-bg-picker"
+                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  >
                     <span>Autre</span>
                     <input
                       id="custom-inner-bg-picker"
                       type="color"
                       value="#ffffff"
-                      class="size-5 cursor-pointer border-0 bg-transparent p-0"
+                      class="size-6 cursor-pointer border-0 bg-transparent p-0"
                     />
                   </label>
                 </div>
@@ -594,7 +598,8 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     id="custom-text-outline-rainbow"
                     type="button"
                     data-outline-mode="rainbow"
-                    class="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-gradient-to-r from-rose-500 via-amber-400 via-emerald-500 to-violet-500 px-2.5 py-1 text-[10px] font-bold text-white shadow-2xs transition hover:scale-105"
+                    style="background: linear-gradient(90deg, #fc3030, #fc741c, #fcdc58, #00bc60, #38b4fc, #8c50fc);"
+                    class="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-2.5 py-1 text-[10px] font-bold text-white shadow-2xs transition hover:scale-105"
                   >
                     Multicolore
                   </button>
@@ -617,14 +622,17 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="size-6 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
                     style={"background-color: #{hex};"}
                   />
-                  <label class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                  <label
+                    for="custom-text-outline-color"
+                    class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  >
                     <span>Autre</span>
                     <input
                       id="custom-text-outline-color"
                       type="color"
                       value="#ef4444"
                       aria-label="Couleur personnalisée de la bordure"
-                      class="size-5 cursor-pointer border-0 bg-transparent p-0"
+                      class="size-7 cursor-pointer rounded-full border-0 bg-transparent p-0"
                     />
                   </label>
                 </div>

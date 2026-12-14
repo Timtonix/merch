@@ -518,6 +518,10 @@ export const CustomStickerEditor = {
     this.syncUi();
   },
 
+  updated() {
+    this.syncUi();
+  },
+
   destroyed() {
     if (this.draftSaveTimer) clearTimeout(this.draftSaveTimer);
     if (this.submitTimeoutTimer) clearTimeout(this.submitTimeoutTimer);
@@ -1454,13 +1458,15 @@ export const CustomStickerEditor = {
       });
     });
 
-    on(this.outlineColorPicker, "input", (e) => {
+    const onOutlineColor = (e) => {
       this.state.textStyle = "outline";
       this.state.textOutlineColor = e.target.value;
       this.syncUi();
       this.renderSvg();
       this.scheduleSaveDraft();
-    });
+    };
+    on(this.outlineColorPicker, "input", onOutlineColor);
+    on(this.outlineColorPicker, "change", onOutlineColor);
 
     on(this.outlineWidthInput, "input", (e) => {
       this.state.textOutlineWidth = clamp(parseInt(e.target.value, 10) || 8, 2, 20);
@@ -1487,11 +1493,14 @@ export const CustomStickerEditor = {
       this.renderSvg();
     });
 
-    on(this.dropShadowColorPicker, "input", (e) => {
+    const onDropShadowColor = (e) => {
       this.state.dropShadowColor = e.target.value;
       this.syncUi();
       this.renderSvg();
-    });
+      this.scheduleSaveDraft();
+    };
+    on(this.dropShadowColorPicker, "input", onDropShadowColor);
+    on(this.dropShadowColorPicker, "change", onDropShadowColor);
 
     this.el.querySelectorAll("button[data-drop-swatch]").forEach((btn) => {
       on(btn, "click", () => {
@@ -1550,11 +1559,14 @@ export const CustomStickerEditor = {
       this.renderSvg();
     });
 
-    on(this.bgColorPicker, "input", (e) => {
+    const onInnerBgColor = (e) => {
       this.state.innerBgColor = e.target.value;
       this.syncUi();
       this.renderSvg();
-    });
+      this.scheduleSaveDraft();
+    };
+    on(this.bgColorPicker, "input", onInnerBgColor);
+    on(this.bgColorPicker, "change", onInnerBgColor);
 
     this.el.querySelectorAll("button[data-bg-swatch]").forEach((btn) => {
       on(btn, "click", () => {
