@@ -54,9 +54,42 @@ defmodule StickerShopWeb.Admin.MerchComponents do
             <.input
               field={@new_merch_form[:price_euros]}
               type="text"
-              label="Prix de vente (€)"
+              label={
+                if(@new_merch_form[:pay_what_you_want].value == "true",
+                  do: "Prix conseillé (€)",
+                  else: "Prix de vente (€)"
+                )
+              }
               placeholder="15.00"
               required
+            />
+          </div>
+
+          <div class="space-y-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+            <.input
+              field={@new_merch_form[:unique_variants]}
+              type="checkbox"
+              label="Exemplaires uniques (1 photo = 1 tirage unique, ex. lino)"
+            />
+            <p
+              :if={@new_merch_form[:unique_variants].value == "true"}
+              class="text-[11px] text-indigo-700 dark:text-indigo-300"
+            >
+              Chaque photo ci-dessous créera automatiquement un tirage (#1, #2…) avec stock = 1.
+            </p>
+          </div>
+
+          <div class="space-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+            <.input
+              field={@new_merch_form[:pay_what_you_want]}
+              type="checkbox"
+              label="Prix libre (le client choisit son montant)"
+            />
+            <.input
+              field={@new_merch_form[:min_price_euros]}
+              type="text"
+              label="Prix minimum (€ · défaut 1,00 €)"
+              placeholder="ex: 5.00"
             />
           </div>
 
@@ -129,7 +162,10 @@ defmodule StickerShopWeb.Admin.MerchComponents do
 
           <div>
             <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Photos (jusqu'à 5 · la 1re est la principale)
+              {if(@new_merch_form[:unique_variants].value == "true",
+                do: "Photos des tirages uniques (jusqu'à 25)",
+                else: "Photos (jusqu'à 25 · la 1re est la principale)"
+              )}
             </label>
             <div
               phx-drop-target={@uploads.merch_images.ref}
@@ -140,7 +176,7 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                 Choisir des photos <.live_file_input upload={@uploads.merch_images} class="sr-only" />
               </label>
               <p class="mt-1 text-[11px] text-zinc-400">
-                PNG, JPG, WebP ou SVG · 5 photos max
+                PNG, JPG, WebP ou SVG · 25 photos max
               </p>
             </div>
 
@@ -236,15 +272,25 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                   >
                     Prévente
                   </span>
-                  <span
-                    :if={is_integer(item.stock_quantity)}
-                    class={[
-                      "absolute bottom-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white",
-                      if(item.stock_quantity <= 0, do: "bg-rose-600", else: "bg-zinc-900/85")
-                    ]}
-                  >
-                    Stock: {item.stock_quantity}
-                  </span>
+                  <%= cond do %>
+                    <% Sticker.has_variants?(item) -> %>
+                      <% avail = Sticker.available_variants_count(item) %>
+                      <% total = Sticker.total_variants_count(item) %>
+                      <span class={[
+                        "absolute bottom-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white",
+                        if(avail == 0, do: "bg-rose-600", else: "bg-zinc-900/85")
+                      ]}>
+                        {avail}/{total} tirages
+                      </span>
+                    <% is_integer(item.stock_quantity) -> %>
+                      <span class={[
+                        "absolute bottom-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white",
+                        if(item.stock_quantity <= 0, do: "bg-rose-600", else: "bg-zinc-900/85")
+                      ]}>
+                        Stock: {item.stock_quantity}
+                      </span>
+                    <% true -> %>
+                  <% end %>
                   <img
                     src={Catalog.thumbnail_path(item.image_path)}
                     onerror={"this.onerror=null;this.src='#{item.image_path}'"}
@@ -257,6 +303,12 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                     {item.name}
                   </p>
                   <p class="mt-0.5 truncate text-[11px] tabular-nums text-zinc-500">
+                    <span
+                      :if={item.pay_what_you_want}
+                      class="mr-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                    >
+                      Prix libre
+                    </span>
                     {Catalog.format_price_cents(item.unit_price_cents)}
                     <span :if={is_integer(item.unit_cost_cents)}>
                       · coût {Catalog.format_price_cents(item.unit_cost_cents)}

@@ -5,17 +5,19 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
   import StickerShopWeb.Shop.Helpers
 
   alias StickerShop.Catalog
-  alias StickerShop.Catalog.{Formats, Sticker}
+  alias StickerShop.Catalog.{Formats, ProductVariant, Sticker}
   alias StickerShop.Promotions.Promotion
 
   attr :active_custom_sticker, :any, required: true
   attr :active_photo_index, :any, required: true
   attr :active_promotions, :any, required: true
   attr :active_sticker, :any, required: true
+  attr :active_variant_id, :any, required: true
   attr :cart_count, :any, required: true
   attr :cart_total_cents, :any, required: true
   attr :categories, :any, required: true
   attr :categories_by_slug, :any, required: true
+  attr :custom_prices, :any, required: true
   attr :custom_sizes, :any, required: true
   attr :eligible_qty_by_promo_id, :any, required: true
   attr :filtered_sticker_ids, :any, required: true
@@ -28,16 +30,24 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
     <%= if @active_sticker do %>
       <% sticker = @active_sticker %>
       <% sticker_formats = Formats.for_sticker(sticker) %>
+      <% has_variants? = Sticker.has_variants?(sticker) %>
+      <% active_variant =
+        if(has_variants?, do: active_variant_for_sticker(sticker, @active_variant_id), else: nil) %>
       <% cur_format =
         Formats.get_for_sticker(sticker, selected_format(@selected_formats, sticker.id)) %>
-      <% cur_format_id = cur_format.id %>
-      <% cur_price = Formats.price_for_sticker(sticker, cur_format_id) %>
+      <% cur_format_id =
+        if(active_variant, do: ProductVariant.format_key(active_variant), else: cur_format.id) %>
+      <% cur_price =
+        if(Map.get(sticker, :pay_what_you_want, false),
+          do: selected_free_price_cents(@custom_prices, sticker, cur_format_id),
+          else: Formats.price_for_sticker(sticker, cur_format.id)
+        ) %>
       <% cur_qty = quantity(@quantities, sticker.id, cur_format_id) %>
       <% custom_bounds = Formats.custom_bounds_for_sticker(sticker) %>
       <% cur_custom_mm = Map.get(@custom_sizes, sticker.id, custom_bounds.default_mm) %>
       <% custom_preview_fmt = Formats.custom_format_for_sticker(sticker, cur_custom_mm) %>
       <% custom_preview_price = Formats.price_for_sticker(sticker, custom_preview_fmt.id) %>
-      <% is_custom_selected = Formats.custom_format_id?(cur_format_id) %>
+      <% is_custom_selected = not has_variants? and Formats.custom_format_id?(cur_format_id) %>
       <div
         id="sticker-order-modal-wrapper"
         class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
@@ -149,7 +159,11 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
           <!-- Visuel HD (multi-photos pour Galerie & Merch, ou flèches + échelle iPhone/A4 pour stickers) -->
           <% is_merch? = Sticker.merch_item?(sticker) %>
           <% modal_images = Sticker.all_images(sticker) %>
-          <% active_image_src = Enum.at(modal_images, @active_photo_index) || sticker.image_path %>
+          <% active_image_src =
+            cond do
+              active_variant != nil -> active_variant.image_path
+              true -> Enum.at(modal_images, @active_photo_index) || sticker.image_path
+            end %>
           <div class="relative flex items-center justify-center">
             <%= if not is_merch? and not Map.get(sticker, :custom, false) and length(@filtered_sticker_ids) > 1 do %>
               <button
@@ -257,34 +271,100 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
             <% end %>
           </div>
 
-          <!-- Miniatures multi-photos pour Galerie & Merch -->
-          <div
-            :if={is_merch? and length(modal_images) > 1}
-            id="modal-photo-thumbs"
-            class="mt-2.5 flex items-center justify-center gap-2 overflow-x-auto py-1 no-scrollbar"
-          >
-            <button
-              :for={{img_url, idx} <- Enum.with_index(modal_images)}
-              id={"modal-photo-thumb-#{idx}"}
-              type="button"
-              phx-click="select_modal_photo"
-              phx-value-index={idx}
-              class={[
-                "size-12 shrink-0 overflow-hidden rounded-xl border bg-zinc-50 p-1 transition dark:bg-zinc-800",
-                if(@active_photo_index == idx,
-                  do: "border-zinc-900 ring-2 ring-zinc-900/60 dark:border-white dark:ring-white/60",
-                  else: "border-zinc-200 opacity-75 hover:opacity-100 dark:border-zinc-700"
-                )
-              ]}
+          <!-- Miniatures des tirages uniques (Lino) ou multi-photos pour Galerie & Merch -->
+          <%= if has_variants? do %>
+            <div class="mt-3 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold text-zinc-700 dark:text-zinc-200">
+                  Choisis ton tirage unique
+                </span>
+                <span class="font-medium tabular-nums text-zinc-500">
+                  {Sticker.available_variants_count(sticker)}/{Sticker.total_variants_count(sticker)} disponible(s)
+                </span>
+              </div>
+              <div
+                id="modal-variants-grid"
+                class="grid grid-cols-4 gap-2 sm:grid-cols-5"
+              >
+                <button
+                  :for={variant <- sticker.variants}
+                  id={"modal-variant-btn-#{variant.id}"}
+                  type="button"
+                  phx-click="select_variant"
+                  phx-value-variant_id={variant.id}
+                  class={[
+                    "group relative flex flex-col overflow-hidden rounded-2xl border p-1 text-left transition",
+                    if(active_variant && active_variant.id == variant.id,
+                      do:
+                        "border-zinc-900 bg-zinc-50 ring-2 ring-zinc-900/70 dark:border-white dark:bg-zinc-800 dark:ring-white/70",
+                      else:
+                        "border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900"
+                    ),
+                    ProductVariant.sold_out?(variant) && "opacity-60"
+                  ]}
+                >
+                  <div class="relative aspect-square w-full overflow-hidden rounded-xl bg-zinc-50 dark:bg-zinc-800">
+                    <img
+                      src={Catalog.thumbnail_path(variant.image_path)}
+                      onerror={"this.onerror=null;this.src='#{variant.image_path}'"}
+                      alt={variant.label}
+                      class={[
+                        "h-full w-full object-contain",
+                        ProductVariant.sold_out?(variant) && "grayscale"
+                      ]}
+                    />
+                    <span
+                      :if={ProductVariant.sold_out?(variant)}
+                      class="absolute inset-x-0 bottom-0 bg-rose-600/95 py-0.5 text-center text-[9px] font-bold uppercase text-white"
+                    >
+                      Vendu
+                    </span>
+                    <span
+                      :if={
+                        not ProductVariant.sold_out?(variant) and
+                          quantity(@quantities, sticker.id, ProductVariant.format_key(variant)) > 0
+                      }
+                      class="absolute right-0.5 top-0.5 rounded-full bg-emerald-600 px-1 py-0.5 text-[8px] font-bold text-white"
+                    >
+                      ✓
+                    </span>
+                  </div>
+                  <span class="mt-1 truncate px-0.5 text-center text-[10px] font-semibold text-zinc-700 dark:text-zinc-200">
+                    {variant.label}
+                  </span>
+                </button>
+              </div>
+            </div>
+          <% else %>
+            <div
+              :if={is_merch? and length(modal_images) > 1}
+              id="modal-photo-thumbs"
+              class="mt-2.5 flex items-center justify-center gap-2 overflow-x-auto py-1 no-scrollbar"
             >
-              <img
-                src={Catalog.thumbnail_path(img_url)}
-                onerror={"this.onerror=null;this.src='#{img_url}'"}
-                alt={"Photo #{idx + 1}"}
-                class="size-full object-contain"
-              />
-            </button>
-          </div>
+              <button
+                :for={{img_url, idx} <- Enum.with_index(modal_images)}
+                id={"modal-photo-thumb-#{idx}"}
+                type="button"
+                phx-click="select_modal_photo"
+                phx-value-index={idx}
+                class={[
+                  "size-12 shrink-0 overflow-hidden rounded-xl border bg-zinc-50 p-1 transition dark:bg-zinc-800",
+                  if(@active_photo_index == idx,
+                    do:
+                      "border-zinc-900 ring-2 ring-zinc-900/60 dark:border-white dark:ring-white/60",
+                    else: "border-zinc-200 opacity-75 hover:opacity-100 dark:border-zinc-700"
+                  )
+                ]}
+              >
+                <img
+                  src={Catalog.thumbnail_path(img_url)}
+                  onerror={"this.onerror=null;this.src='#{img_url}'"}
+                  alt={"Photo #{idx + 1}"}
+                  class="size-full object-contain"
+                />
+              </button>
+            </div>
+          <% end %>
 
           <!-- Sélecteur de mode d'aperçu : HD / vs iPhone / vs A4 (stickers uniquement) -->
           <div :if={not is_merch?} class="mt-2.5 flex justify-center">
@@ -325,6 +405,12 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
           <div class="mt-4 text-center">
             <h3 class="truncate text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
               {sticker.name}
+              <span
+                :if={active_variant != nil}
+                class="ml-1 text-sm font-semibold text-violet-700 dark:text-violet-300"
+              >
+                · {active_variant.label}
+              </span>
             </h3>
             <p class="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
               <span
@@ -333,7 +419,9 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
               >
                 {Catalog.format_price_cents(cur_price)}
               </span>
-              <span class="text-xs">/ pièce</span>
+              <span class="text-xs">
+                {if Map.get(sticker, :pay_what_you_want, false), do: "· prix libre", else: "/ pièce"}
+              </span>
             </p>
 
             <%= if (sticker.tags || []) != [] do %>
@@ -610,12 +698,80 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
             <% end %>
           <% end %>
 
+          <!-- Sélecteur de Prix libre (si activé sur cette pièce) -->
+          <%= if Map.get(sticker, :pay_what_you_want, false) do %>
+            <% min_free_c = Sticker.effective_min_price_cents(sticker) %>
+            <% presets = free_price_presets(sticker) %>
+            <div
+              id="free-price-picker"
+              class="mt-4 space-y-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-1 text-xs">
+                <span class="font-bold text-emerald-900 dark:text-emerald-200">
+                  Prix libre
+                </span>
+                <span class="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  min. {Catalog.format_price_cents(min_free_c)} · conseillé {Catalog.format_price_cents(
+                    sticker.unit_price_cents
+                  )}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  :for={preset_c <- presets}
+                  id={"free-price-preset-#{preset_c}"}
+                  type="button"
+                  phx-click="select_free_price"
+                  phx-value-sticker_id={sticker.id}
+                  phx-value-cents={preset_c}
+                  class={[
+                    "rounded-xl border px-2.5 py-1 text-xs font-bold tabular-nums transition",
+                    if(cur_price == preset_c,
+                      do:
+                        "border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-zinc-900",
+                      else:
+                        "border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-200"
+                    )
+                  ]}
+                >
+                  {Catalog.format_price_cents(preset_c)}
+                </button>
+              </div>
+              <form
+                id={"free-price-form-#{sticker.id}"}
+                phx-change="set_free_price"
+                phx-submit="set_free_price"
+                class="flex items-center gap-2"
+              >
+                <input type="hidden" name="sticker_id" value={sticker.id} />
+                <label class="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                  Ton montant (€) :
+                </label>
+                <input
+                  id={"free-price-input-#{sticker.id}"}
+                  type="text"
+                  inputmode="decimal"
+                  name="price_euros"
+                  value={format_euro_input(cur_price)}
+                  phx-debounce="250"
+                  class="w-24 rounded-xl border border-zinc-200 bg-white px-2.5 py-1 text-sm font-bold tabular-nums text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </form>
+            </div>
+          <% end %>
+
           <!-- Contrôle de quantité tactile + Actions rapides -->
-          <% sold_out_modal? = Sticker.out_of_stock?(sticker) %>
+          <% sold_out_modal? =
+            if(active_variant != nil,
+              do: ProductVariant.sold_out?(active_variant),
+              else: Sticker.out_of_stock?(sticker)
+            ) %>
           <% max_modal_qty =
-            if is_integer(sticker.stock_quantity),
-              do: min(99, max(sticker.stock_quantity, 0)),
-              else: 99 %>
+            cond do
+              active_variant != nil -> max(active_variant.stock_quantity || 0, 0)
+              is_integer(sticker.stock_quantity) -> min(99, max(sticker.stock_quantity, 0))
+              true -> 99
+            end %>
           <div id="modal-qty-controls" phx-hook=".TactileStepper" class="relative mt-5">
             <%= if sold_out_modal? do %>
               <button
@@ -624,7 +780,7 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
                 disabled
                 class="inline-flex w-full cursor-not-allowed items-center justify-center rounded-2xl bg-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
               >
-                Article épuisé
+                {if active_variant != nil, do: "Exemplaire déjà vendu", else: "Article épuisé"}
               </button>
             <% else %>
               <div

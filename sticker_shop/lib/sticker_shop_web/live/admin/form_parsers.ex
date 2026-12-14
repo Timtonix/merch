@@ -70,9 +70,18 @@ defmodule StickerShopWeb.Admin.FormParsers do
   end
 
   def item_format_label(item) do
-    format = Formats.get(item.format)
-    dims = Formats.format_dimensions_label(item.width_mm, item.height_mm)
-    "#{Map.get(format, :short_label, format.label)} (#{dims})"
+    cond do
+      is_binary(Map.get(item, :variant_label)) and item.variant_label != "" ->
+        "#{item.variant_label} · #{StickerShop.Catalog.format_price_cents(item.unit_price_cents)}"
+
+      item.sticker && Sticker.merch_item?(item.sticker) && item.sticker.pay_what_you_want ->
+        "Prix libre · #{StickerShop.Catalog.format_price_cents(item.unit_price_cents)}"
+
+      true ->
+        format = Formats.get(item.format)
+        dims = Formats.format_dimensions_label(item.width_mm, item.height_mm)
+        "#{Map.get(format, :short_label, format.label)} (#{dims})"
+    end
   end
 
   def format_label(format_id) do
@@ -152,6 +161,32 @@ defmodule StickerShopWeb.Admin.FormParsers do
       {:ok, nil}
     else
       parse_price_cents(str)
+    end
+  end
+
+  def parse_optional_non_neg_price_cents(nil), do: {:ok, nil}
+
+  def parse_optional_non_neg_price_cents(str) when is_binary(str) do
+    cleaned =
+      str
+      |> String.trim()
+      |> String.replace("€", "")
+      |> String.replace(",", ".")
+      |> String.trim()
+
+    if cleaned == "" do
+      {:ok, nil}
+    else
+      case Float.parse(cleaned) do
+        {euros, ""} when euros >= 0 ->
+          {:ok, round(euros * 100)}
+
+        _ ->
+          case Integer.parse(cleaned) do
+            {euros, ""} when euros >= 0 -> {:ok, euros * 100}
+            _ -> {:error, "Format de prix invalide (ex: 5.00 ou 0)"}
+          end
+      end
     end
   end
 

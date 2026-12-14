@@ -373,10 +373,15 @@ defmodule StickerShop.Orders.OrderNotifier do
           do: " · Prévente",
           else: ""
 
+      variant_suffix =
+        if is_binary(item.variant_label) and item.variant_label != "",
+          do: " — #{item.variant_label}",
+          else: ""
+
       """
       <tr style="border-bottom: 1px solid #f4f4f5;">
         <td style="padding: 10px 0;">
-          <div style="font-weight: 600; color: #18181b;">#{escape_html(sticker_name)}</div>
+          <div style="font-weight: 600; color: #18181b;">#{escape_html(sticker_name)}#{escape_html(variant_suffix)}</div>
           <div style="font-size: 12px; color: #71717a;">#{escape_html(label)} (#{escape_html(dims)})#{preorder_tag} · #{unit_price} / u</div>
         </td>
         <td style="padding: 10px 8px; text-align: center; font-weight: 600; color: #3f3f46;">
@@ -402,7 +407,12 @@ defmodule StickerShop.Orders.OrderNotifier do
           do: " · Prévente",
           else: ""
 
-      "- #{item.quantity}x #{sticker_name} [#{label} #{dims}#{preorder_tag}] (#{unit_price}/u) = #{line_total}"
+      variant_suffix =
+        if is_binary(item.variant_label) and item.variant_label != "",
+          do: " — #{item.variant_label}",
+          else: ""
+
+      "- #{item.quantity}x #{sticker_name}#{variant_suffix} [#{label} #{dims}#{preorder_tag}] (#{unit_price}/u) = #{line_total}"
     end)
   end
 

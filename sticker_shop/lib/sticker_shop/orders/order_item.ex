@@ -12,9 +12,12 @@ defmodule StickerShop.Orders.OrderItem do
     field :format, :string, default: "standard_6x6"
     field :width_mm, :integer, default: 60
     field :height_mm, :integer, default: 60
+    field :variant_label, :string
+    field :variant_image_path, :string
 
     belongs_to :order, StickerShop.Orders.Order
     belongs_to :sticker, StickerShop.Catalog.Sticker
+    belongs_to :variant, StickerShop.Catalog.ProductVariant
 
     timestamps(type: :utc_datetime)
   end
@@ -22,7 +25,17 @@ defmodule StickerShop.Orders.OrderItem do
   @doc false
   def changeset(order_item, attrs) do
     order_item
-    |> cast(attrs, [:quantity, :unit_price_cents, :sticker_id, :format, :width_mm, :height_mm])
+    |> cast(attrs, [
+      :quantity,
+      :unit_price_cents,
+      :sticker_id,
+      :variant_id,
+      :variant_label,
+      :variant_image_path,
+      :format,
+      :width_mm,
+      :height_mm
+    ])
     |> validate_required([
       :quantity,
       :unit_price_cents,
@@ -32,7 +45,7 @@ defmodule StickerShop.Orders.OrderItem do
       :height_mm
     ])
     |> validate_number(:quantity, greater_than: 0)
-    |> validate_number(:unit_price_cents, greater_than: 0)
+    |> validate_number(:unit_price_cents, greater_than_or_equal_to: 0)
     |> assoc_constraint(:sticker)
     |> unique_constraint([:order_id, :sticker_id, :format])
   end

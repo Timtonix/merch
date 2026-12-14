@@ -175,9 +175,17 @@ defmodule StickerShopWeb.Shop.CartComponents do
             id={"cart-line-#{line.sticker.id}-#{line.format.id}"}
             class="flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-100 bg-zinc-50/70 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-800/40"
           >
+            <% line_img = Map.get(line, :image_path) || line.sticker.image_path %>
+            <% line_fmt_id = Map.get(line, :format_id) || line.format.id %>
+            <% line_max_qty =
+              cond do
+                Map.get(line, :variant) != nil -> line.variant.stock_quantity || 1
+                is_integer(line.sticker.stock_quantity) -> line.sticker.stock_quantity
+                true -> 99
+              end %>
             <img
-              src={Catalog.thumbnail_path(line.sticker.image_path)}
-              onerror={"this.onerror=null;this.src='#{line.sticker.image_path}'"}
+              src={Catalog.thumbnail_path(line_img)}
+              onerror={"this.onerror=null;this.src='#{line_img}'"}
               alt={line.sticker.name}
               loading="lazy"
               decoding="async"
@@ -188,7 +196,18 @@ defmodule StickerShopWeb.Shop.CartComponents do
                 {line.sticker.name}
               </p>
               <p class="truncate text-[11px] text-zinc-500">
-                {Map.get(line.format, :short_label, line.format.label)} ({line.format.dimensions_label})
+                <%= if is_binary(Map.get(line, :variant_label)) and line.variant_label != "" do %>
+                  <span class="font-semibold text-violet-700 dark:text-violet-300">
+                    {line.variant_label}
+                  </span>
+                <% else %>
+                  {Map.get(line.format, :short_label, line.format.label)} ({line.format.dimensions_label})
+                <% end %>
+                <%= if Map.get(line.sticker, :pay_what_you_want, false) do %>
+                  <span class="ml-1 inline-flex items-center rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    Prix libre
+                  </span>
+                <% end %>
                 <%= if Map.get(line.sticker, :preorder, false) do %>
                   <span class="ml-1 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                     Prévente
@@ -202,11 +221,11 @@ defmodule StickerShopWeb.Shop.CartComponents do
               </p>
               <div class="mt-1 flex items-center gap-1.5">
                 <button
-                  id={"cart-dec-#{line.sticker.id}-#{line.format.id}"}
+                  id={"cart-dec-#{line.sticker.id}-#{line_fmt_id}"}
                   type="button"
                   phx-click="dec"
                   phx-value-id={line.sticker.id}
-                  phx-value-format={line.format.id}
+                  phx-value-format={line_fmt_id}
                   class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                   aria-label="Moins"
                 >
@@ -216,12 +235,13 @@ defmodule StickerShopWeb.Shop.CartComponents do
                   {line.quantity}
                 </span>
                 <button
-                  id={"cart-inc-#{line.sticker.id}-#{line.format.id}"}
+                  id={"cart-inc-#{line.sticker.id}-#{line_fmt_id}"}
                   type="button"
                   phx-click="inc"
                   phx-value-id={line.sticker.id}
-                  phx-value-format={line.format.id}
-                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  phx-value-format={line_fmt_id}
+                  disabled={line.quantity >= line_max_qty}
+                  class="flex size-5 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-transform duration-150 hover:scale-110 hover:bg-zinc-100 active:scale-75 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                   aria-label="Plus"
                 >
                   <.icon name="hero-plus" class="size-3" />
@@ -230,11 +250,11 @@ defmodule StickerShopWeb.Shop.CartComponents do
             </div>
             <div class="shrink-0 text-right">
               <button
-                id={"cart-remove-#{line.sticker.id}-#{line.format.id}"}
+                id={"cart-remove-#{line.sticker.id}-#{line_fmt_id}"}
                 type="button"
                 phx-click="remove_line"
                 phx-value-id={line.sticker.id}
-                phx-value-format={line.format.id}
+                phx-value-format={line_fmt_id}
                 class="mb-1 inline-flex rounded-md p-0.5 text-zinc-400 hover:text-rose-500"
                 title="Retirer du panier"
                 aria-label="Retirer du panier"

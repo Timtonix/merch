@@ -284,6 +284,12 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
                 >
                   Prévente
                 </span>
+                <span
+                  :if={Map.get(item, :pay_what_you_want, false)}
+                  class="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-2xs"
+                >
+                  Prix libre
+                </span>
               </div>
 
               <div class="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1">
@@ -297,6 +303,12 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
                   <% sold_out? -> %>
                     <span class="inline-flex items-center rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white shadow-xs">
                       Épuisé
+                    </span>
+                  <% Sticker.has_variants?(item) -> %>
+                    <% avail = Sticker.available_variants_count(item) %>
+                    <% total = Sticker.total_variants_count(item) %>
+                    <span class="inline-flex items-center rounded-full bg-zinc-900/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs dark:bg-white dark:text-zinc-900">
+                      {avail}/{total} dispos
                     </span>
                   <% is_integer(item.stock_quantity) and item.stock_quantity == 1 -> %>
                     <span class="inline-flex items-center rounded-full bg-zinc-900/90 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs dark:bg-white dark:text-zinc-900">
@@ -341,7 +353,13 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
                   {item.dimensions_label || item.edition_label || "Édition atelier"}
                 </span>
                 <span class="shrink-0 text-sm font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
-                  {Catalog.format_price_cents(item.unit_price_cents)}
+                  <%= if Map.get(item, :pay_what_you_want, false) do %>
+                    <span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                      Libre · dès {Catalog.format_price_cents(Sticker.effective_min_price_cents(item))}
+                    </span>
+                  <% else %>
+                    {Catalog.format_price_cents(item.unit_price_cents)}
+                  <% end %>
                 </span>
               </div>
             </div>

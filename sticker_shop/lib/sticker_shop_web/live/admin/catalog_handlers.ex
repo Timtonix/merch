@@ -476,7 +476,11 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       attrs_result =
         if Sticker.merch_item?(sticker) do
           with {:ok, unit_cost_cents} <- parse_optional_price_cents(params["unit_cost_euros"]),
+               {:ok, min_price_cents} <-
+                 parse_optional_non_neg_price_cents(params["min_price_euros"]),
                {:ok, stock_qty} <- parse_optional_stock(params["stock_quantity"]) do
+            pay_what_you_want = params["pay_what_you_want"] == "true"
+
             {:ok,
              %{
                name: name,
@@ -487,6 +491,8 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
                  ),
                unit_price_cents: price_cents,
                unit_cost_cents: unit_cost_cents,
+               pay_what_you_want: pay_what_you_want,
+               min_price_cents: if(pay_what_you_want, do: min_price_cents, else: nil),
                stock_quantity: stock_qty,
                preorder: params["preorder"] == "true",
                preorder_note: String.trim(params["preorder_note"] || ""),
@@ -567,6 +573,92 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     {:noreply, cancel_upload(socket, :merch_images, ref)}
   end
 
+  def handle_event("cancel_variant_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :new_variant_images, ref)}
+  end
+
+  def handle_event("add_merch_variants", %{"sticker_id" => raw_id}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %Sticker{} = sticker <- Catalog.get_sticker(sticker_id) do
+      uploaded_files =
+        consume_uploaded_entries(socket, :new_variant_images, fn %{path: path}, entry ->
+          ext = Path.extname(entry.client_name) |> String.downcase()
+          timestamp = System.system_time(:millisecond)
+          random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+          clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+          filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+          ImageOptimizer.save_uploaded_sticker(path, filename)
+        end)
+
+      if uploaded_files == [] do
+        {:noreply, put_flash(socket, :error, "Sélectionne au moins une photo.")}
+      else
+        if not sticker.unique_variants do
+          {:ok, _} =
+            Catalog.update_sticker(sticker, %{unique_variants: true, stock_quantity: nil})
+        end
+
+        case Catalog.create_variants_for_sticker(sticker, uploaded_files) do
+          {:ok, created} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "#{length(created)} tirage(s) ajouté(s) !")
+             |> refresh_stickers()}
+
+          {:error, _} ->
+            Enum.each(uploaded_files, &remove_uploaded_file/1)
+            {:noreply, put_flash(socket, :error, "Impossible d'ajouter ces tirages.")}
+        end
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Article introuvable.")}
+    end
+  end
+
+  def handle_event("rename_variant", %{"variant_id" => raw_id, "label" => label}, socket) do
+    with {vid, ""} <- Integer.parse(raw_id),
+         variant when not is_nil(variant) <- Catalog.get_variant(vid),
+         {:ok, updated} <- Catalog.update_variant(variant, %{label: label}) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Tirage renommé en « #{updated.label} ».")
+       |> refresh_stickers()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Impossible de renommer ce tirage.")}
+    end
+  end
+
+  def handle_event("toggle_variant_sold", %{"variant_id" => raw_id}, socket) do
+    with {vid, ""} <- Integer.parse(raw_id),
+         variant when not is_nil(variant) <- Catalog.get_variant(vid),
+         {:ok, updated} <- Catalog.toggle_variant_sold(variant) do
+      status = if updated.stock_quantity > 0, do: "disponible", else: "vendu"
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "« #{updated.label} » marqué #{status}.")
+       |> refresh_stickers()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Impossible de modifier ce tirage.")}
+    end
+  end
+
+  def handle_event("delete_variant", %{"variant_id" => raw_id}, socket) do
+    with {vid, ""} <- Integer.parse(raw_id),
+         variant when not is_nil(variant) <- Catalog.get_variant(vid),
+         {:ok, deleted} <- Catalog.delete_variant(variant) do
+      remove_uploaded_file(deleted.image_path)
+
+      {:noreply,
+       socket
+       |> put_flash(:info, "Tirage « #{deleted.label} » supprimé.")
+       |> refresh_stickers()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Impossible de supprimer ce tirage.")}
+    end
+  end
+
   def handle_event("save_merch", %{"new_merch" => params}, socket) do
     uploaded_files =
       consume_uploaded_entries(socket, :merch_images, fn %{path: path}, entry ->
@@ -588,14 +680,18 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     with name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
          {:ok, price_cents} <- parse_price_cents(params["price_euros"]),
          {:ok, unit_cost_cents} <- parse_optional_price_cents(params["unit_cost_euros"]),
+         {:ok, min_price_cents} <- parse_optional_non_neg_price_cents(params["min_price_euros"]),
          {:ok, stock_qty} <- parse_optional_stock(params["stock_quantity"]),
          true <- not is_nil(main_image) do
+      unique_variants = params["unique_variants"] == "true"
+      pay_what_you_want = params["pay_what_you_want"] == "true"
+
       attrs = %{
         name: name,
         product_type: product_type,
         unit_price_cents: price_cents,
         unit_cost_cents: unit_cost_cents,
-        stock_quantity: stock_qty,
+        stock_quantity: if(unique_variants, do: nil, else: stock_qty),
         preorder: params["preorder"] == "true",
         preorder_note: String.trim(params["preorder_note"] || ""),
         dimensions_label: String.trim(params["dimensions_label"] || ""),
@@ -604,7 +700,10 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         description: String.trim(params["description"] || ""),
         tags: Sticker.parse_tags(params["tags"] || ""),
         image_path: main_image,
-        extra_images: extra_images,
+        extra_images: if(unique_variants, do: [], else: extra_images),
+        unique_variants: unique_variants,
+        pay_what_you_want: pay_what_you_want,
+        min_price_cents: if(pay_what_you_want, do: min_price_cents, else: nil),
         width_mm: 200,
         height_mm: 200,
         single_size_only: true,
@@ -614,6 +713,10 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
 
       case Catalog.create_sticker(attrs) do
         {:ok, created} ->
+          if unique_variants do
+            Catalog.create_variants_for_sticker(created, uploaded_files)
+          end
+
           {:noreply,
            socket
            |> put_flash(:info, "Pièce « #{created.name} » ajoutée à la galerie !")
@@ -841,6 +944,12 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         ),
       "preorder" => to_string(sticker.preorder || false),
       "preorder_note" => sticker.preorder_note || "",
+      "pay_what_you_want" => to_string(sticker.pay_what_you_want || false),
+      "min_price_euros" =>
+        if(is_integer(sticker.min_price_cents),
+          do: format_price_input(sticker.min_price_cents),
+          else: ""
+        ),
       "dimensions_label" => sticker.dimensions_label || "",
       "technique" => sticker.technique || "",
       "edition_label" => sticker.edition_label || "",
@@ -909,6 +1018,9 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       "stock_quantity" => "",
       "preorder" => "false",
       "preorder_note" => "",
+      "unique_variants" => "false",
+      "pay_what_you_want" => "false",
+      "min_price_euros" => "",
       "dimensions_label" => "",
       "technique" => "",
       "edition_label" => "",

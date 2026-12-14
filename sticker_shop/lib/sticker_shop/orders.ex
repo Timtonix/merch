@@ -8,8 +8,7 @@ defmodule StickerShop.Orders do
   alias Ecto.Multi
   alias StickerShop.Repo
   alias StickerShop.Catalog
-  alias StickerShop.Catalog.Formats
-  alias StickerShop.Catalog.Sticker
+  alias StickerShop.Catalog.{Formats, ProductVariant, Sticker}
   alias StickerShop.Orders.{Order, OrderItem, OrderNotifier, PrintBatch}
   alias StickerShop.Printing.SheetPacker
   alias StickerShop.Promotions
@@ -201,6 +200,9 @@ defmodule StickerShop.Orders do
         %{
           order_id: order.id,
           sticker_id: item.sticker_id,
+          variant_id: item.variant_id,
+          variant_label: item.variant_label,
+          variant_image_path: item.variant_image_path,
           format: item.format,
           width_mm: item.width_mm,
           height_mm: item.height_mm,
@@ -462,7 +464,38 @@ defmodule StickerShop.Orders do
   end
 
   defp reserve_items_stock(repo, validated_items) do
+    with {:ok, :reserved} <- reserve_variant_stock(repo, validated_items) do
+      reserve_sticker_stock(repo, validated_items)
+    end
+  end
+
+  defp reserve_variant_stock(repo, validated_items) do
     validated_items
+    |> Enum.filter(&(not is_nil(&1.variant_id)))
+    |> Enum.group_by(& &1.variant_id)
+    |> Enum.reduce_while({:ok, :reserved}, fn {variant_id, lines}, acc ->
+      first = hd(lines)
+      total_qty = Enum.reduce(lines, 0, &(&1.quantity + &2))
+
+      {updated_count, _} =
+        repo.update_all(
+          from(v in ProductVariant,
+            where: v.id == ^variant_id and v.stock_quantity >= ^total_qty
+          ),
+          inc: [stock_quantity: -total_qty]
+        )
+
+      if updated_count == 1 do
+        {:cont, acc}
+      else
+        {:halt, {:error, {:out_of_stock, "#{first.sticker.name} (#{first.variant_label})"}}}
+      end
+    end)
+  end
+
+  defp reserve_sticker_stock(repo, validated_items) do
+    validated_items
+    |> Enum.filter(&is_nil(&1.variant_id))
     |> Enum.group_by(& &1.sticker_id)
     |> Enum.reduce_while({:ok, :reserved}, fn {sticker_id, lines}, acc ->
       sticker = hd(lines).sticker
@@ -488,11 +521,21 @@ defmodule StickerShop.Orders do
 
   defp restore_order_stock(%Order{order_items: items}) when is_list(items) do
     Enum.each(items, fn item ->
-      if item.sticker && is_integer(item.sticker.stock_quantity) do
-        Repo.update_all(
-          from(s in Sticker, where: s.id == ^item.sticker_id and not is_nil(s.stock_quantity)),
-          inc: [stock_quantity: item.quantity]
-        )
+      cond do
+        not is_nil(item.variant_id) ->
+          Repo.update_all(
+            from(v in ProductVariant, where: v.id == ^item.variant_id),
+            inc: [stock_quantity: item.quantity]
+          )
+
+        item.sticker && is_integer(item.sticker.stock_quantity) ->
+          Repo.update_all(
+            from(s in Sticker, where: s.id == ^item.sticker_id and not is_nil(s.stock_quantity)),
+            inc: [stock_quantity: item.quantity]
+          )
+
+        true ->
+          :ok
       end
     end)
   end
@@ -527,18 +570,27 @@ defmodule StickerShop.Orders do
     sticker_id = fetch_item_value(item, :sticker_id)
     quantity = fetch_item_value(item, :quantity)
     raw_format = fetch_item_value(item, :format) || Formats.default_id()
+    raw_variant_id = fetch_item_value(item, :variant_id)
+    raw_custom_price = fetch_item_value(item, :custom_price_cents)
 
     with {:ok, quantity} <- parse_positive_integer(quantity),
          %Sticker{} = sticker when sticker.active or sticker.custom <-
-           Catalog.get_sticker(sticker_id) do
+           Catalog.get_sticker(sticker_id),
+         {:ok, variant} <- resolve_variant(sticker, raw_variant_id, raw_format),
+         :ok <- check_variant_availability(sticker, variant, quantity),
+         {:ok, unit_price_cents} <- resolve_item_price(sticker, raw_format, raw_custom_price) do
       format = Formats.get_for_sticker(sticker, raw_format)
-      unit_price_cents = Formats.price_for_sticker(sticker, format.id)
+      format_id = if variant, do: ProductVariant.format_key(variant), else: format.id
 
       {:ok,
        %{
          sticker: sticker,
          sticker_id: sticker.id,
-         format: format.id,
+         variant: variant,
+         variant_id: variant && variant.id,
+         variant_label: variant && variant.label,
+         variant_image_path: variant && variant.image_path,
+         format: format_id,
          width_mm: format.width_mm,
          height_mm: format.height_mm,
          quantity: quantity,
@@ -551,6 +603,78 @@ defmodule StickerShop.Orders do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp resolve_variant(%Sticker{} = sticker, raw_variant_id, raw_format) do
+    parsed_vid =
+      case parse_positive_integer(raw_variant_id) do
+        {:ok, id} ->
+          id
+
+        _ ->
+          case ProductVariant.parse_format_key(to_string(raw_format)) do
+            {:ok, id} -> id
+            _ -> nil
+          end
+      end
+
+    cond do
+      is_integer(parsed_vid) ->
+        case Enum.find(Sticker.loaded_variants(sticker), &(&1.id == parsed_vid)) ||
+               Catalog.get_variant(parsed_vid) do
+          %ProductVariant{sticker_id: sid} = v when sid == sticker.id -> {:ok, v}
+          _ -> {:error, :variant_not_found}
+        end
+
+      sticker.unique_variants ->
+        {:error, :variant_required}
+
+      true ->
+        {:ok, nil}
+    end
+  end
+
+  defp check_variant_availability(_sticker, nil, _quantity), do: :ok
+
+  defp check_variant_availability(sticker, %ProductVariant{} = variant, quantity) do
+    if (variant.stock_quantity || 0) >= quantity do
+      :ok
+    else
+      {:error, {:out_of_stock, "#{sticker.name} (#{variant.label})"}}
+    end
+  end
+
+  defp resolve_item_price(%Sticker{pay_what_you_want: true} = sticker, _raw_format, raw_custom) do
+    min_c = Sticker.effective_min_price_cents(sticker)
+
+    chosen =
+      case parse_optional_non_neg_int(raw_custom) do
+        nil -> sticker.unit_price_cents
+        val -> val
+      end
+
+    cond do
+      chosen < min_c -> {:error, {:price_below_minimum, sticker.name, min_c}}
+      chosen > 100_000 -> {:error, :invalid_price}
+      true -> {:ok, chosen}
+    end
+  end
+
+  defp resolve_item_price(%Sticker{} = sticker, raw_format, _raw_custom) do
+    format = Formats.get_for_sticker(sticker, raw_format)
+    {:ok, Formats.price_for_sticker(sticker, format.id)}
+  end
+
+  defp parse_optional_non_neg_int(nil), do: nil
+  defp parse_optional_non_neg_int(v) when is_integer(v) and v >= 0, do: v
+
+  defp parse_optional_non_neg_int(v) when is_binary(v) do
+    case Integer.parse(String.trim(v)) do
+      {n, ""} when n >= 0 -> n
+      _ -> nil
+    end
+  end
+
+  defp parse_optional_non_neg_int(_), do: nil
 
   defp fetch_item_value(item, key) do
     Map.get(item, key) || Map.get(item, Atom.to_string(key))

@@ -743,4 +743,62 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
       )
     end)
   end
+
+  test "creates unique-variants PWYW lino via /admin?tab=merch and manages variants in modal", %{
+    conn: conn
+  } do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin?tab=merch")
+
+    images =
+      file_input(view, "#new-merch-form", :merch_images, [
+        %{name: "tirage_a.png", content: @valid_png_binary, type: "image/png"},
+        %{name: "tirage_b.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    render_upload(images, "tirage_a.png")
+    render_upload(images, "tirage_b.png")
+
+    view
+    |> form("#new-merch-form",
+      new_merch: %{
+        "name" => "Lino Unique Test",
+        "product_type" => "art",
+        "price_euros" => "15.00",
+        "unique_variants" => "true",
+        "pay_what_you_want" => "true",
+        "min_price_euros" => "6.00"
+      }
+    )
+    |> render_submit()
+
+    assert [created] = Catalog.list_merch_items() |> Enum.filter(&(&1.name == "Lino Unique Test"))
+    assert created.unique_variants == true
+    assert created.pay_what_you_want == true
+    assert created.min_price_cents == 600
+    assert [v1, v2] = created.variants
+    assert has_element?(view, "#admin-merch-tile-#{created.id}", "2/2 tirages")
+    assert has_element?(view, "#admin-merch-tile-#{created.id}", "Prix libre")
+
+    # Ouvre la modale et renomme v1 + marque v2 vendu
+    view |> element("#admin-merch-tile-#{created.id}") |> render_click()
+    assert has_element?(view, "#admin-variants-section")
+
+    view
+    |> form("#rename-variant-form-#{v1.id}", label: "Papier Kraft #1")
+    |> render_submit()
+
+    view |> element("#toggle-variant-sold-#{v2.id}") |> render_click()
+
+    assert Catalog.get_variant!(v1.id).label == "Papier Kraft #1"
+    assert Catalog.get_variant!(v2.id).stock_quantity == 0
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(created.image_path)
+
+      Enum.each(created.variants, fn v ->
+        StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(v.image_path)
+      end)
+    end)
+  end
 end

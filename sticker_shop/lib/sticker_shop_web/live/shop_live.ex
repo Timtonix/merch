@@ -68,12 +68,14 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:show_password_modal, false)
       |> assign(:active_sticker, nil)
       |> assign(:active_custom_sticker, nil)
+      |> assign(:active_variant_id, nil)
       |> assign(:pending_shared_sticker, nil)
       |> assign(:last_created_custom, nil)
       |> assign(:preview_scale_mode, "hd")
       |> assign(:my_custom_stickers, [])
       |> assign(:initialized_params?, false)
       |> assign(:quantities, %{})
+      |> assign(:custom_prices, %{})
       |> assign(:promo_code_input, "")
       |> assign(:applied_promo_code, nil)
       |> assign(:promo_feedback, nil)
@@ -203,6 +205,36 @@ defmodule StickerShopWeb.ShopLive do
   def handle_event("select_modal_photo", %{"index" => raw_idx}, socket) do
     case Integer.parse(to_string(raw_idx)) do
       {idx, ""} when idx >= 0 -> {:noreply, assign(socket, :active_photo_index, idx)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("select_variant", %{"variant_id" => raw_vid}, socket) do
+    case Integer.parse(to_string(raw_vid)) do
+      {vid, ""} when vid > 0 ->
+        {:noreply, assign(socket, :active_variant_id, vid)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("select_free_price", %{"sticker_id" => raw_id, "cents" => raw_cents}, socket) do
+    with {id, ""} <- Integer.parse(to_string(raw_id)),
+         {cents, ""} <- Integer.parse(to_string(raw_cents)),
+         %Sticker{} = sticker <- Map.get(socket.assigns.stickers_by_id, id) do
+      {:noreply, apply_free_price_choice(socket, sticker, cents)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("set_free_price", %{"sticker_id" => raw_id, "price_euros" => raw_str}, socket) do
+    with {id, ""} <- Integer.parse(to_string(raw_id)),
+         %Sticker{} = sticker <- Map.get(socket.assigns.stickers_by_id, id),
+         {:ok, cents} <- parse_free_price_cents(raw_str) do
+      {:noreply, apply_free_price_choice(socket, sticker, cents)}
+    else
       _ -> {:noreply, socket}
     end
   end
@@ -554,7 +586,12 @@ defmodule StickerShopWeb.ShopLive do
     prev_sticker = socket.assigns.active_sticker
 
     socket =
-      assign(socket, active_sticker: nil, active_custom_sticker: nil, active_photo_index: 0)
+      assign(socket,
+        active_sticker: nil,
+        active_custom_sticker: nil,
+        active_variant_id: nil,
+        active_photo_index: 0
+      )
 
     if socket.assigns.live_action == :shared_sticker do
       target =
@@ -581,11 +618,14 @@ defmodule StickerShopWeb.ShopLive do
        |> assign(:show_password_modal, true)
        |> assign(:page_title, "Catégorie #{cat.name} protégée · Stickers")}
     else
+      first_variant = active_variant_for_sticker(sticker, nil)
+
       {:noreply,
        socket
        |> assign(:stickers_by_id, Map.put(socket.assigns.stickers_by_id, sticker.id, sticker))
        |> assign(:active_sticker, sticker)
        |> assign(:active_custom_sticker, nil)
+       |> assign(:active_variant_id, first_variant && first_variant.id)
        |> assign(:pending_shared_sticker, nil)
        |> assign(:active_photo_index, 0)
        |> assign(:preview_scale_mode, "hd")
@@ -611,10 +651,13 @@ defmodule StickerShopWeb.ShopLive do
               nil
           end
 
+        first_variant = if sticker, do: active_variant_for_sticker(sticker, nil), else: nil
+
         {:noreply,
          socket
          |> assign(:active_sticker, sticker)
          |> assign(:active_custom_sticker, custom)
+         |> assign(:active_variant_id, first_variant && first_variant.id)
          |> assign(:active_photo_index, 0)
          |> assign(:preview_scale_mode, "hd")}
 
@@ -637,6 +680,34 @@ defmodule StickerShopWeb.ShopLive do
       next_id = Enum.at(ids, next_idx)
       assign(socket, :active_sticker, Map.get(socket.assigns.stickers_by_id, next_id))
     end
+  end
+
+  defp apply_free_price_choice(socket, %Sticker{} = sticker, cents) do
+    min_c = Sticker.effective_min_price_cents(sticker)
+    clamped = cents |> max(min_c) |> min(100_000)
+
+    fmt_id =
+      if Sticker.has_variants?(sticker) do
+        case active_variant_for_sticker(sticker, socket.assigns.active_variant_id) do
+          nil -> selected_format(socket.assigns.selected_formats, sticker.id)
+          v -> StickerShop.Catalog.ProductVariant.format_key(v)
+        end
+      else
+        selected_format(socket.assigns.selected_formats, sticker.id)
+      end
+
+    custom_prices =
+      socket.assigns.custom_prices
+      |> Map.put(sticker.id, clamped)
+      |> Map.put({sticker.id, fmt_id}, clamped)
+
+    raw_lines =
+      cart_lines(socket.assigns.stickers_by_id, socket.assigns.quantities, custom_prices)
+
+    socket
+    |> assign(:custom_prices, custom_prices)
+    |> CartManager.assign_cart(raw_lines)
+    |> CartManager.push_cart_sync()
   end
 
   defp extract_client_ip(socket) do

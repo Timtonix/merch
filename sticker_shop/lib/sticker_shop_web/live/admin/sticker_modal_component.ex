@@ -11,6 +11,7 @@ defmodule StickerShopWeb.Admin.StickerModalComponent do
   attr :categories, :any, required: true
   attr :edit_sticker_form, :any, required: true
   attr :filtered_admin_stickers, :any, required: true
+  attr :uploads, :any, required: true
 
   def sticker_modal(assigns) do
     ~H"""
@@ -258,6 +259,20 @@ defmodule StickerShopWeb.Admin.StickerModalComponent do
               type="text"
               label="Note prévente"
             />
+
+            <div class="grid grid-cols-1 gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3 sm:grid-cols-2 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+              <.input
+                field={@edit_sticker_form[:pay_what_you_want]}
+                type="checkbox"
+                label="Prix libre (conseillé = Prix ci-dessus)"
+              />
+              <.input
+                field={@edit_sticker_form[:min_price_euros]}
+                type="text"
+                label="Prix minimum (€ · défaut 1,00 €)"
+                placeholder="ex: 5.00"
+              />
+            </div>
           <% else %>
             <div class="grid grid-cols-2 gap-3">
               <.input
@@ -364,6 +379,128 @@ defmodule StickerShopWeb.Admin.StickerModalComponent do
             Enregistrer les modifications
           </button>
         </.form>
+
+        <!-- Gestion des exemplaires uniques / tirages (Lino & Merch) -->
+        <div
+          :if={Sticker.merch_item?(sticker)}
+          id="admin-variants-section"
+          class="mt-5 space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+              Exemplaires uniques ({length(Sticker.loaded_variants(sticker))})
+            </h4>
+            <span
+              :if={Sticker.has_variants?(sticker)}
+              class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400"
+            >
+              {Sticker.available_variants_count(sticker)}/{Sticker.total_variants_count(sticker)} dispo(s)
+            </span>
+          </div>
+
+          <div :if={Sticker.loaded_variants(sticker) != []} class="space-y-2">
+            <div
+              :for={variant <- Sticker.loaded_variants(sticker)}
+              id={"admin-variant-row-#{variant.id}"}
+              class="flex items-center gap-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-2 dark:border-zinc-700 dark:bg-zinc-800/50"
+            >
+              <img
+                src={StickerShop.Catalog.thumbnail_path(variant.image_path)}
+                onerror={"this.onerror=null;this.src='#{variant.image_path}'"}
+                alt={variant.label}
+                class={[
+                  "size-10 shrink-0 rounded-xl bg-white p-0.5 object-contain dark:bg-zinc-900",
+                  variant.stock_quantity <= 0 && "opacity-50 grayscale"
+                ]}
+              />
+              <form
+                id={"rename-variant-form-#{variant.id}"}
+                phx-submit="rename_variant"
+                class="flex min-w-0 flex-1 items-center gap-1.5"
+              >
+                <input type="hidden" name="variant_id" value={variant.id} />
+                <input
+                  type="text"
+                  name="label"
+                  value={variant.label}
+                  class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs font-semibold text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <button
+                  type="submit"
+                  class="rounded-lg bg-zinc-900 px-2 py-1 text-[10px] font-bold text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900"
+                >
+                  OK
+                </button>
+              </form>
+              <button
+                id={"toggle-variant-sold-#{variant.id}"}
+                type="button"
+                phx-click="toggle_variant_sold"
+                phx-value-variant_id={variant.id}
+                class={[
+                  "shrink-0 rounded-lg px-2 py-1 text-[10px] font-bold transition",
+                  if(variant.stock_quantity > 0,
+                    do:
+                      "bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-950 dark:text-emerald-300",
+                    else:
+                      "bg-rose-100 text-rose-800 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300"
+                  )
+                ]}
+              >
+                {if variant.stock_quantity > 0, do: "Dispo", else: "Vendu"}
+              </button>
+              <button
+                id={"delete-variant-#{variant.id}"}
+                type="button"
+                phx-click="delete_variant"
+                phx-value-variant_id={variant.id}
+                data-confirm={"Supprimer le tirage « #{variant.label} » ?"}
+                class="shrink-0 rounded-lg p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                title="Supprimer ce tirage"
+              >
+                <.icon name="hero-trash" class="size-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <form
+            id="add-merch-variants-form"
+            phx-submit="add_merch_variants"
+            class="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/60 p-3 dark:border-zinc-700 dark:bg-zinc-800/30"
+          >
+            <input type="hidden" name="sticker_id" value={sticker.id} />
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="cursor-pointer text-xs font-semibold text-indigo-700 underline hover:text-indigo-500 dark:text-indigo-300">
+                + Ajouter des tirages uniques
+                <.live_file_input upload={@uploads.new_variant_images} class="sr-only" />
+              </label>
+              <button
+                :if={@uploads.new_variant_images.entries != []}
+                id="submit-new-variants-btn"
+                type="submit"
+                class="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                Ajouter ({length(@uploads.new_variant_images.entries)})
+              </button>
+            </div>
+            <div :if={@uploads.new_variant_images.entries != []} class="mt-2 flex flex-wrap gap-1.5">
+              <span
+                :for={entry <- @uploads.new_variant_images.entries}
+                class="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 shadow-2xs dark:bg-zinc-900 dark:text-zinc-200"
+              >
+                <span class="max-w-28 truncate">{entry.client_name}</span>
+                <button
+                  type="button"
+                  phx-click="cancel_variant_upload"
+                  phx-value-ref={entry.ref}
+                  class="text-zinc-400 hover:text-rose-600"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          </form>
+        </div>
 
         <!-- Actions rapides : Activer/Désactiver & Supprimer -->
         <div class="mt-4 flex items-center justify-between gap-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">

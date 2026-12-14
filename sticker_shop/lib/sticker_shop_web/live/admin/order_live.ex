@@ -66,7 +66,12 @@ defmodule StickerShopWeb.Admin.OrderLive do
       )
       |> allow_upload(:merch_images,
         accept: ~w(.svg .png .jpg .jpeg .webp),
-        max_entries: 5,
+        max_entries: 25,
+        max_file_size: 15_000_000
+      )
+      |> allow_upload(:new_variant_images,
+        accept: ~w(.svg .png .jpg .jpeg .webp),
+        max_entries: 20,
         max_file_size: 15_000_000
       )
       |> allow_upload(:bonus_image,
@@ -301,6 +306,11 @@ defmodule StickerShopWeb.Admin.OrderLive do
     "validate_merch",
     "cancel_merch_upload",
     "save_merch",
+    "cancel_variant_upload",
+    "add_merch_variants",
+    "rename_variant",
+    "toggle_variant_sold",
+    "delete_variant",
     "cancel_upload",
     "detect_image_ratio",
     "validate_sticker",

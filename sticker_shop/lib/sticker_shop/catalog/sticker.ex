@@ -32,6 +32,12 @@ defmodule StickerShop.Catalog.Sticker do
     field :preorder_note, :string
     field :unit_cost_cents, :integer
     field :extra_images, {:array, :string}, default: []
+    field :unique_variants, :boolean, default: false
+    field :pay_what_you_want, :boolean, default: false
+    field :min_price_cents, :integer
+
+    has_many :variants, StickerShop.Catalog.ProductVariant,
+      preload_order: [asc: :position, asc: :id]
 
     has_many :order_items, StickerShop.Orders.OrderItem
 
@@ -47,6 +53,39 @@ defmodule StickerShop.Catalog.Sticker do
   def sticker_item?(%__MODULE__{product_type: "sticker"}), do: true
   def sticker_item?(%{product_type: "sticker"}), do: true
   def sticker_item?(_), do: false
+
+  def loaded_variants(%{variants: variants}) when is_list(variants), do: variants
+  def loaded_variants(_), do: []
+
+  def has_variants?(%__MODULE__{unique_variants: true, variants: variants})
+      when is_list(variants) and variants != [],
+      do: true
+
+  def has_variants?(%{unique_variants: true, variants: variants})
+      when is_list(variants) and variants != [],
+      do: true
+
+  def has_variants?(_), do: false
+
+  def available_variants_count(%{variants: variants}) when is_list(variants) do
+    Enum.count(variants, fn v -> (v.stock_quantity || 0) > 0 end)
+  end
+
+  def available_variants_count(_), do: 0
+
+  def total_variants_count(%{variants: variants}) when is_list(variants), do: length(variants)
+  def total_variants_count(_), do: 0
+
+  def effective_min_price_cents(%{pay_what_you_want: true, min_price_cents: min_c})
+      when is_integer(min_c) and min_c >= 0,
+      do: min_c
+
+  def effective_min_price_cents(%{pay_what_you_want: true}), do: 100
+  def effective_min_price_cents(%{unit_price_cents: price}), do: price
+
+  def out_of_stock?(%{unique_variants: true, variants: variants} = item) when is_list(variants) do
+    has_variants?(item) and available_variants_count(item) == 0
+  end
 
   def out_of_stock?(%__MODULE__{stock_quantity: qty}) when is_integer(qty) and qty <= 0, do: true
   def out_of_stock?(%{stock_quantity: qty}) when is_integer(qty) and qty <= 0, do: true
@@ -93,7 +132,10 @@ defmodule StickerShop.Catalog.Sticker do
       :preorder,
       :preorder_note,
       :unit_cost_cents,
-      :extra_images
+      :extra_images,
+      :unique_variants,
+      :pay_what_you_want,
+      :min_price_cents
     ])
     |> normalize_product_fields()
     |> normalize_tags_change()
@@ -109,6 +151,7 @@ defmodule StickerShop.Catalog.Sticker do
     |> validate_length(:edition_label, max: 120)
     |> validate_length(:preorder_note, max: 240)
     |> validate_number(:unit_price_cents, greater_than: 0)
+    |> validate_number(:min_price_cents, greater_than_or_equal_to: 0)
     |> validate_number(:stock_quantity, greater_than_or_equal_to: 0)
     |> validate_number(:unit_cost_cents, greater_than_or_equal_to: 0)
     |> validate_number(:width_mm, greater_than: 0)

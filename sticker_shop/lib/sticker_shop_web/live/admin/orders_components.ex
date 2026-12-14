@@ -625,9 +625,10 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
             :for={item <- order.order_items}
             class="flex items-center gap-2.5 overflow-hidden rounded-2xl border border-zinc-100 bg-zinc-50/60 p-2 dark:border-zinc-800 dark:bg-zinc-800/40"
           >
+            <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
             <img
-              src={Catalog.thumbnail_path(item.sticker.image_path)}
-              onerror={"this.onerror=null;this.src='#{item.sticker.image_path}'"}
+              src={Catalog.thumbnail_path(item_img)}
+              onerror={"this.onerror=null;this.src='#{item_img}'"}
               alt={item.sticker.name}
               loading="lazy"
               decoding="async"
@@ -638,6 +639,12 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                 <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
                   {item.sticker.name}
                 </p>
+                <span
+                  :if={is_binary(Map.get(item, :variant_label)) and item.variant_label != ""}
+                  class="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-800 dark:bg-violet-950 dark:text-violet-300"
+                >
+                  {item.variant_label}
+                </span>
                 <span
                   :if={item.sticker.custom}
                   class="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"

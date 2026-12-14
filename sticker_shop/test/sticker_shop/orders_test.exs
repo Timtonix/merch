@@ -509,4 +509,100 @@ defmodule StickerShop.OrdersTest do
       assert hd(page2).id != o3.id or length(page1 ++ page2) == 3
     end
   end
+
+  describe "unique product variants and pay-what-you-want (prix libre)" do
+    test "reserves individual unique variants, prevents double buy, restores on cancel, and enforces PWYW min price" do
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Chat Unique",
+          product_type: "art",
+          unit_price_cents: 1500,
+          pay_what_you_want: true,
+          min_price_cents: 500,
+          unique_variants: true,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 200,
+          height_mm: 200,
+          single_size_only: true
+        })
+
+      {:ok, [v1, v2, v3]} =
+        Catalog.create_variants_for_sticker(lino, [
+          "/images/stickers/phoenix.svg",
+          "/images/stickers/elixir.svg",
+          "/images/stickers/liveview.svg"
+        ])
+
+      assert v1.label == "Tirage #1"
+      assert v2.label == "Tirage #2"
+      assert v3.label == "Tirage #3"
+
+      # Rejette un prix en dessous du minimum (500c)
+      assert {:error, {:price_below_minimum, "Lino Chat Unique", 500}} =
+               Orders.create_order(
+                 %{customer_name: "Paul", customer_email: "paul@example.com"},
+                 [%{sticker_id: lino.id, variant_id: v1.id, quantity: 1, custom_price_cents: 300}]
+               )
+
+      # Commande deux tirages différents (#1 à 20 € et #3 au prix conseillé 15 €)
+      assert {:ok, order} =
+               Orders.create_order(
+                 %{customer_name: "Claire", customer_email: "claire@example.com"},
+                 [
+                   %{
+                     sticker_id: lino.id,
+                     variant_id: v1.id,
+                     quantity: 1,
+                     custom_price_cents: 2000
+                   },
+                   %{sticker_id: lino.id, variant_id: v3.id, quantity: 1}
+                 ]
+               )
+
+      assert order.total_cents == 3500
+      assert Catalog.get_variant!(v1.id).stock_quantity == 0
+      assert Catalog.get_variant!(v2.id).stock_quantity == 1
+      assert Catalog.get_variant!(v3.id).stock_quantity == 0
+
+      # Impossible de commander #1 une seconde fois
+      assert {:error, {:out_of_stock, "Lino Chat Unique (Tirage #1)"}} =
+               Orders.create_order(
+                 %{customer_name: "Marc", customer_email: "marc@example.com"},
+                 [
+                   %{
+                     sticker_id: lino.id,
+                     variant_id: v1.id,
+                     quantity: 1,
+                     custom_price_cents: 1500
+                   }
+                 ]
+               )
+
+      # Annulation recrédite #1 et #3
+      {:ok, _} = Orders.update_order_status(order, :cancelled)
+      assert Catalog.get_variant!(v1.id).stock_quantity == 1
+      assert Catalog.get_variant!(v3.id).stock_quantity == 1
+
+      # Un article NON prix-libre ignore le custom_price_cents envoyé par le client
+      {:ok, fixed} =
+        Catalog.create_sticker(%{
+          name: "Affiche Fixe",
+          product_type: "art",
+          unit_price_cents: 1200,
+          pay_what_you_want: false,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 200,
+          height_mm: 200,
+          single_size_only: true
+        })
+
+      {:ok, fixed_order} =
+        Orders.create_order(
+          %{customer_name: "Eve", customer_email: "eve@example.com"},
+          [%{sticker_id: fixed.id, quantity: 1, custom_price_cents: 100}]
+        )
+
+      assert fixed_order.total_cents == 1200
+    end
+  end
 end

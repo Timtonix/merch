@@ -1014,4 +1014,69 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert body =~ ~s(type="module")
     assert body =~ ~s(/assets/js/app.js)
   end
+
+  test "selects a unique lino print variant and custom free price in /galerie and completes order",
+       %{conn: conn} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Série Unique",
+        product_type: "art",
+        unit_price_cents: 1500,
+        pay_what_you_want: true,
+        min_price_cents: 500,
+        unique_variants: true,
+        image_path: "/images/stickers/phoenix.svg",
+        width_mm: 200,
+        height_mm: 200,
+        single_size_only: true
+      })
+
+    {:ok, [v1, v2]} =
+      Catalog.create_variants_for_sticker(lino, [
+        "/images/stickers/phoenix.svg",
+        "/images/stickers/elixir.svg"
+      ])
+
+    # Marquer v1 vendu pour vérifier l'affichage grisé "Vendu"
+    {:ok, _} = Catalog.toggle_variant_sold(v1)
+
+    {:ok, view, _html} = live(conn, ~p"/galerie")
+    assert has_element?(view, "#merch-tile-#{lino.id}", "1/2 dispos")
+    assert has_element?(view, "#merch-tile-#{lino.id}", "Prix libre")
+
+    view |> element("#merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(view, "#modal-variants-grid")
+    assert has_element?(view, "#modal-variant-btn-#{v1.id}", "Vendu")
+    assert has_element?(view, "#free-price-picker")
+
+    # Sélectionne v1 (vendu) -> bouton désactivé
+    view |> element("#modal-variant-btn-#{v1.id}") |> render_click()
+    assert has_element?(view, "#modal-sold-out-btn", "Exemplaire déjà vendu")
+
+    # Sélectionne v2 (disponible) et choisit un montant libre de 18.00 €
+    view |> element("#modal-variant-btn-#{v2.id}") |> render_click()
+
+    view
+    |> form("#free-price-form-#{lino.id}", price_euros: "18.00")
+    |> render_change()
+
+    assert has_element?(view, "#sticker-price-#{lino.id}", "18,00 €")
+    view |> element("#modal-quick-add-btn") |> render_click()
+
+    assert has_element?(view, "#cart-count", "1")
+    assert has_element?(view, "#cart-total", "18,00 €")
+
+    view
+    |> form("#checkout-form",
+      checkout: %{first_name: "Mila", last_name: "Lino", email: "mila@example.com"}
+    )
+    |> render_submit()
+
+    assert [order] = Orders.list_orders()
+    assert order.total_cents == 1800
+    assert [item] = order.order_items
+    assert item.variant_id == v2.id
+    assert item.variant_label == "Tirage #2"
+    assert Catalog.get_variant!(v2.id).stock_quantity == 0
+  end
 end

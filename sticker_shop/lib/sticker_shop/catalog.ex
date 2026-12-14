@@ -5,7 +5,7 @@ defmodule StickerShop.Catalog do
 
   import Ecto.Query, warn: false
   alias StickerShop.Repo
-  alias StickerShop.Catalog.{BonusSticker, Category, Sticker}
+  alias StickerShop.Catalog.{BonusSticker, Category, ProductVariant, Sticker}
 
   # --- Stickers ---
 
@@ -37,7 +37,8 @@ defmodule StickerShop.Catalog do
     Repo.all(
       from s in Sticker,
         where: s.custom == false and s.product_type in ["art", "merch"],
-        order_by: [desc: s.inserted_at, desc: s.id]
+        order_by: [desc: s.inserted_at, desc: s.id],
+        preload: [variants: ^variants_query()]
     )
   end
 
@@ -45,7 +46,8 @@ defmodule StickerShop.Catalog do
     base =
       from s in Sticker,
         where: s.active == true and s.custom == false and s.product_type in ["art", "merch"],
-        order_by: [desc: s.inserted_at, desc: s.id]
+        order_by: [desc: s.inserted_at, desc: s.id],
+        preload: [variants: ^variants_query()]
 
     Enum.reduce(opts, base, fn
       {:product_type, type}, query when type in ["art", "merch"] ->
@@ -61,13 +63,23 @@ defmodule StickerShop.Catalog do
     Repo.all(
       from s in Sticker,
         where: s.active == true and s.custom == false,
-        order_by: [desc: s.inserted_at, desc: s.id]
+        order_by: [desc: s.inserted_at, desc: s.id],
+        preload: [variants: ^variants_query()]
     )
   end
 
-  def get_sticker!(id), do: Repo.get!(Sticker, id)
+  def get_sticker!(id) do
+    Sticker
+    |> Repo.get!(id)
+    |> Repo.preload(variants: variants_query())
+  end
 
-  def get_sticker(id), do: Repo.get(Sticker, id)
+  def get_sticker(id) do
+    case Repo.get(Sticker, id) do
+      nil -> nil
+      sticker -> Repo.preload(sticker, variants: variants_query())
+    end
+  end
 
   @doc """
   Fetches an active, non-custom catalog sticker by its unique direct-link token.
@@ -76,7 +88,8 @@ defmodule StickerShop.Catalog do
       when is_binary(token) and byte_size(token) >= 8 and byte_size(token) <= 128 do
     Repo.one(
       from s in Sticker,
-        where: s.share_token == ^token and s.active == true and s.custom == false
+        where: s.share_token == ^token and s.active == true and s.custom == false,
+        preload: [variants: ^variants_query()]
     )
   end
 
@@ -92,6 +105,90 @@ defmodule StickerShop.Catalog do
     sticker
     |> Sticker.changeset(attrs)
     |> Repo.update()
+  end
+
+  # --- Product Variants (unique merch/lino prints) ---
+
+  defp variants_query do
+    from v in ProductVariant, order_by: [asc: v.position, asc: v.id]
+  end
+
+  def get_variant(id), do: Repo.get(ProductVariant, id)
+
+  def get_variant!(id), do: Repo.get!(ProductVariant, id)
+
+  def create_variant(%Sticker{} = sticker, attrs) do
+    next_pos =
+      Repo.one(
+        from v in ProductVariant,
+          where: v.sticker_id == ^sticker.id,
+          select: coalesce(max(v.position), -1) + 1
+      ) || 0
+
+    %ProductVariant{sticker_id: sticker.id}
+    |> ProductVariant.changeset(Map.put_new(attrs, :position, next_pos))
+    |> Repo.insert()
+  end
+
+  def create_variants_for_sticker(%Sticker{} = sticker, image_paths) when is_list(image_paths) do
+    existing_count =
+      Repo.one(from v in ProductVariant, where: v.sticker_id == ^sticker.id, select: count(v.id)) ||
+        0
+
+    image_paths
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {img_path, idx}, {:ok, acc} ->
+      attrs = %{
+        label: "Tirage ##{existing_count + idx}",
+        image_path: img_path,
+        stock_quantity: 1,
+        position: existing_count + idx - 1
+      }
+
+      case create_variant(sticker, attrs) do
+        {:ok, variant} -> {:cont, {:ok, [variant | acc]}}
+        {:error, changeset} -> {:halt, {:error, changeset}}
+      end
+    end)
+    |> case do
+      {:ok, created} -> {:ok, Enum.reverse(created)}
+      error -> error
+    end
+  end
+
+  def update_variant(%ProductVariant{} = variant, attrs) do
+    variant
+    |> ProductVariant.changeset(attrs)
+    |> Repo.update()
+  end
+
+  def toggle_variant_sold(%ProductVariant{} = variant) do
+    new_qty = if (variant.stock_quantity || 0) > 0, do: 0, else: 1
+    update_variant(variant, %{stock_quantity: new_qty})
+  end
+
+  def delete_variant(%ProductVariant{} = variant) do
+    Repo.transaction(fn ->
+      case Repo.delete(variant) do
+        {:ok, deleted} ->
+          sticker = get_sticker(deleted.sticker_id)
+
+          if sticker && sticker.image_path == deleted.image_path do
+            case List.first(sticker.variants || []) do
+              %ProductVariant{image_path: next_img} ->
+                update_sticker(sticker, %{image_path: next_img})
+
+              nil ->
+                :ok
+            end
+          end
+
+          deleted
+
+        {:error, changeset} ->
+          Repo.rollback(changeset)
+      end
+    end)
   end
 
   def change_sticker(%Sticker{} = sticker, attrs \\ %{}) do

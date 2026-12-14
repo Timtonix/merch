@@ -6,7 +6,7 @@ defmodule StickerShopWeb.Shop.Helpers do
 
   use StickerShopWeb, :verified_routes
 
-  alias StickerShop.Catalog.{Category, Formats}
+  alias StickerShop.Catalog.{Category, Formats, ProductVariant, Sticker}
   alias StickerShop.Promotions
   alias StickerShop.Promotions.Promotion
 
@@ -174,23 +174,111 @@ defmodule StickerShopWeb.Shop.Helpers do
     }
   end
 
-  def cart_lines(stickers_by_id, quantities) do
+  def cart_lines(stickers_by_id, quantities, custom_prices \\ %{}) do
     quantities
     |> Enum.filter(fn {_key, qty} -> qty > 0 end)
     |> Enum.map(fn {{id, format_id}, qty} ->
       sticker = Map.fetch!(stickers_by_id, id)
       format = Formats.get_for_sticker(sticker, format_id)
-      unit_price = Formats.price_for_sticker(sticker, format.id)
+
+      variant =
+        case ProductVariant.parse_format_key(to_string(format_id)) do
+          {:ok, vid} -> Enum.find(Sticker.loaded_variants(sticker), &(&1.id == vid))
+          _ -> nil
+        end
+
+      unit_price =
+        if Map.get(sticker, :pay_what_you_want, false) do
+          min_c = Sticker.effective_min_price_cents(sticker)
+
+          chosen =
+            Map.get(custom_prices, {id, format_id}) ||
+              Map.get(custom_prices, id) ||
+              sticker.unit_price_cents
+
+          max(chosen, min_c)
+        else
+          Formats.price_for_sticker(sticker, format.id)
+        end
 
       %{
         sticker: sticker,
+        variant: variant,
+        variant_id: variant && variant.id,
+        variant_label: variant && variant.label,
+        image_path: (variant && variant.image_path) || sticker.image_path,
         format: format,
+        format_id: format_id,
         quantity: qty,
         unit_price_cents: unit_price,
         line_total_cents: qty * unit_price
       }
     end)
-    |> Enum.sort_by(fn line -> {line.sticker.id, line.format.id} end)
+    |> Enum.sort_by(fn line -> {line.sticker.id, line.format_id} end)
+  end
+
+  def active_variant_for_sticker(sticker, active_variant_id) do
+    variants = Sticker.loaded_variants(sticker)
+
+    cond do
+      variants == [] ->
+        nil
+
+      is_integer(active_variant_id) ->
+        Enum.find(variants, &(&1.id == active_variant_id)) ||
+          Enum.find(variants, &((&1.stock_quantity || 0) > 0)) ||
+          List.first(variants)
+
+      true ->
+        Enum.find(variants, &((&1.stock_quantity || 0) > 0)) || List.first(variants)
+    end
+  end
+
+  def selected_free_price_cents(custom_prices, sticker, format_id) do
+    min_c = Sticker.effective_min_price_cents(sticker)
+
+    chosen =
+      Map.get(custom_prices, {sticker.id, format_id}) ||
+        Map.get(custom_prices, sticker.id) ||
+        sticker.unit_price_cents
+
+    max(chosen, min_c)
+  end
+
+  def free_price_presets(sticker) do
+    min_c = Sticker.effective_min_price_cents(sticker)
+    suggested = sticker.unit_price_cents || 1500
+
+    [min_c, suggested, suggested + 500, suggested + 1000]
+    |> Enum.filter(&(&1 >= min_c))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  def parse_free_price_cents(raw) when is_binary(raw) do
+    cleaned =
+      raw
+      |> String.trim()
+      |> String.replace("€", "")
+      |> String.replace(",", ".")
+      |> String.trim()
+
+    case Float.parse(cleaned) do
+      {euros, ""} when euros >= 0 ->
+        {:ok, round(euros * 100)}
+
+      _ ->
+        case Integer.parse(cleaned) do
+          {euros, ""} when euros >= 0 -> {:ok, euros * 100}
+          _ -> :error
+        end
+    end
+  end
+
+  def parse_free_price_cents(_), do: :error
+
+  def format_euro_input(cents) when is_integer(cents) do
+    :erlang.float_to_binary(cents / 100.0, decimals: 2)
   end
 
   def checkout_changeset(attrs) do
