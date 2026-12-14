@@ -7,7 +7,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @text_styles ["white", "rainbow"]
+  @text_styles ["white", "rainbow", "outline", "outline_rainbow"]
   @publish_statuses ["none", "pending", "approved", "rejected"]
 
   schema "custom_stickers" do
@@ -17,6 +17,8 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     field :top_text, :string, default: ""
     field :bottom_text, :string, default: ""
     field :text_style, :string, default: "white"
+    field :text_outline_color, :string, default: "#ef4444"
+    field :text_outline_width, :integer, default: 8
     field :inner_bg_color, :string, default: "#ffffff"
     field :font_size, :integer, default: 76
     field :letter_spacing, :integer, default: 330
@@ -51,6 +53,8 @@ defmodule StickerShop.CustomStickers.CustomSticker do
       :top_text,
       :bottom_text,
       :text_style,
+      :text_outline_color,
+      :text_outline_width,
       :inner_bg_color,
       :font_size,
       :letter_spacing,
@@ -76,6 +80,11 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     |> validate_length(:bottom_text, max: 36)
     |> validate_inclusion(:text_style, @text_styles)
     |> validate_inclusion(:publish_status, @publish_statuses)
+    |> validate_format(:text_outline_color, ~r/^#[0-9a-fA-F]{6}$/)
+    |> validate_number(:text_outline_width,
+      greater_than_or_equal_to: 2,
+      less_than_or_equal_to: 20
+    )
     |> validate_format(:inner_bg_color, ~r/^#[0-9a-fA-F]{6}$/)
     |> validate_format(:drop_shadow_color, ~r/^#[0-9a-fA-F]{6}$/)
     |> validate_number(:font_size, greater_than_or_equal_to: 40, less_than_or_equal_to: 92)
@@ -131,6 +140,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
       end
 
     drop_shadow_color = safe_hex_color(get_field(changeset, :drop_shadow_color), "#ff0000")
+    text_outline_color = safe_hex_color(get_field(changeset, :text_outline_color), "#ef4444")
 
     publish_status =
       case get_field(changeset, :publish_status) do
@@ -146,6 +156,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     |> put_change(:drop_shadow_enabled, drop_shadow_enabled)
     |> put_change(:inner_bg_color, inner_bg_color)
     |> put_change(:drop_shadow_color, drop_shadow_color)
+    |> put_change(:text_outline_color, text_outline_color)
     |> put_change(:publish_status, publish_status)
   end
 

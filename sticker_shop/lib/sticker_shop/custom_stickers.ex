@@ -417,6 +417,8 @@ defmodule StickerShop.CustomStickers do
       top_text: top_text,
       bottom_text: bottom_text,
       text_style: fetch_param(params, :text_style) || "white",
+      text_outline_color: fetch_param(params, :text_outline_color) || "#ef4444",
+      text_outline_width: fetch_param(params, :text_outline_width) || 8,
       inner_bg_color: fetch_param(params, :inner_bg_color) || "#ffffff",
       font_size: fetch_param(params, :font_size) || 76,
       letter_spacing: fetch_param(params, :letter_spacing) || 330,

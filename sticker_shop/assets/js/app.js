@@ -47,6 +47,13 @@ liveSocket.connect()
 // >> liveSocket.disableLatencySim()
 window.liveSocket = liveSocket
 
+// Register lightweight Service Worker for offline caching of fonts & AI cutout weights
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
 // The lines below enable quality of life phoenix_live_reload
 // development features:
 //

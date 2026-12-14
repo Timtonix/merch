@@ -43,7 +43,8 @@ function customPriceCents(mm) {
   const areaCm2 = (clamped * clamped) / 100.0;
   const raw = areaCm2 * 0.5;
   const rounded = Math.round(raw / 5.0) * 5;
-  return Math.max(15, Math.min(250, rounded));
+  const floor = clamped <= 40 ? 15 : 20;
+  return Math.max(floor, Math.min(250, rounded));
 }
 
 function formatCmDim(mm) {
@@ -60,6 +61,107 @@ const DROP_DIRECTIONS = {
 };
 
 const TOKEN_STORAGE_KEY = "sticker_shop:my_custom_tokens";
+
+const DraftStore = {
+  dbName: "sticker_shop_drafts",
+  storeName: "draft",
+  key: "current",
+
+  open() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("IndexedDB unavailable"));
+        return;
+      }
+      const req = indexedDB.open(this.dbName, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(this.storeName)) {
+          db.createObjectStore(this.storeName);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async load() {
+    try {
+      const db = await this.open();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(this.storeName, "readonly");
+        const req = tx.objectStore(this.storeName).get(this.key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_e) {
+      return null;
+    }
+  },
+
+  async save(payload) {
+    try {
+      const db = await this.open();
+      await new Promise((resolve) => {
+        const tx = db.transaction(this.storeName, "readwrite");
+        tx.objectStore(this.storeName).put(payload, this.key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_e) {
+      // Ignore private browsing / quota errors cleanly
+    }
+  },
+
+  async clear() {
+    try {
+      const db = await this.open();
+      await new Promise((resolve) => {
+        const tx = db.transaction(this.storeName, "readwrite");
+        tx.objectStore(this.storeName).delete(this.key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_e) {
+      // Ignore
+    }
+  },
+};
+
+function defaultEditorState() {
+  return {
+    topText: "VOTRE STICKER",
+    bottomText: "ANTIFASCISTE",
+    textStyle: "white",
+    textOutlineColor: "#ef4444",
+    textOutlineWidth: 8,
+    bgRemoved: false,
+    innerBgColor: "#ffffff",
+    bwFilter: false,
+    dropShadowEnabled: false,
+    dropShadowColor: "#ff0000",
+    dropDir: "ne",
+    dropDistance: 22,
+    cutoutCleanup: 130,
+    fontSize: 76,
+    letterSpacing: 330,
+    textBoldness: 1,
+    zoom: 1.0,
+    offsetX: 0,
+    offsetY: 0,
+    originalDataUrl: null,
+    rawCutoutDataUrl: null,
+    cutoutDataUrl: null,
+    format: "standard_6x6",
+    customSizeMm: 80,
+    quantity: 1,
+    busyBgRemoval: false,
+    busyUpload: false,
+    submitting: false,
+    offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
+    socketDisconnected: false,
+  };
+}
 
 const FORMAT_PRICES_CENTS = {
   small_4x4: 15,
@@ -107,7 +209,19 @@ function loadImageElement(src) {
   });
 }
 
-async function fileToScaledDataUrl(file, maxDim = 1600) {
+function encodeTransparentCanvas(canvas) {
+  try {
+    const webp = canvas.toDataURL("image/webp", 0.9);
+    if (webp && webp.startsWith("data:image/webp;base64,")) {
+      return webp;
+    }
+  } catch (_e) {
+    // Fallback to PNG below
+  }
+  return canvas.toDataURL("image/png");
+}
+
+async function fileToScaledDataUrl(file, maxDim = 1200) {
   let blob = file;
   let mime = (file.type || "").toLowerCase();
 
@@ -115,7 +229,7 @@ async function fileToScaledDataUrl(file, maxDim = 1600) {
     const converted = await convertHeic({
       blob: file,
       toType: "image/jpeg",
-      quality: 0.94,
+      quality: 0.9,
     });
     blob = Array.isArray(converted) ? converted[0] : converted;
     mime = "image/jpeg";
@@ -132,7 +246,7 @@ async function fileToScaledDataUrl(file, maxDim = 1600) {
         const converted = await convertHeic({
           blob: file,
           toType: "image/jpeg",
-          quality: 0.94,
+          quality: 0.9,
         });
         const convBlob = Array.isArray(converted) ? converted[0] : converted;
         dataUrl = await blobToDataUrl(convBlob);
@@ -165,15 +279,37 @@ async function fileToScaledDataUrl(file, maxDim = 1600) {
   }
   ctx.drawImage(img, 0, 0, w, h);
 
-  const isPngOrWebp =
+  const isAlphaFormat =
     mime === "image/png" ||
     mime === "image/webp" ||
     mime === "image/svg+xml" ||
     /\.png$/i.test(file.name || "");
 
-  const outMime = isPngOrWebp ? "image/png" : "image/jpeg";
-  const quality = isPngOrWebp ? undefined : 0.93;
-  return canvas.toDataURL(outMime, quality);
+  if (isAlphaFormat) {
+    return encodeTransparentCanvas(canvas);
+  }
+
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
+async function scaleDataUrlForAi(dataUrl, maxDim = 1024) {
+  const img = await loadImageElement(dataUrl);
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) return dataUrl;
+
+  const scale = Math.min(1, maxDim / Math.max(natW, natH));
+  if (scale >= 1) return dataUrl;
+
+  const w = Math.max(1, Math.round(natW * scale));
+  const h = Math.max(1, Math.round(natH * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return dataUrl;
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.9);
 }
 
 /**
@@ -247,7 +383,7 @@ async function cleanCutoutAlpha(rawDataUrl, threshold = 130) {
   }
 
   ctx.putImageData(imageData, 0, 0);
-  return canvas.toDataURL("image/png");
+  return encodeTransparentCanvas(canvas);
 }
 
 function blobToDataUrl(blob) {
@@ -305,34 +441,9 @@ export const MyCreationsSync = {
 
 export const CustomStickerEditor = {
   mounted() {
-    this.state = {
-      topText: "VOTRE STICKER",
-      bottomText: "ANTIFASCISTE",
-      textStyle: "white",
-      bgRemoved: false,
-      innerBgColor: "#ffffff",
-      bwFilter: false,
-      dropShadowEnabled: false,
-      dropShadowColor: "#ff0000",
-      dropDir: "ne",
-      dropDistance: 22,
-      cutoutCleanup: 130,
-      fontSize: 76,
-      letterSpacing: 330,
-      textBoldness: 1,
-      zoom: 1.0,
-      offsetX: 0,
-      offsetY: 0,
-      originalDataUrl: null,
-      rawCutoutDataUrl: null,
-      cutoutDataUrl: null,
-      format: "standard_6x6",
-      customSizeMm: 80,
-      quantity: 1,
-      busyBgRemoval: false,
-      busyUpload: false,
-      submitting: false,
-    };
+    this.state = defaultEditorState();
+    this.draftSaveTimer = null;
+    this.submitTimeoutTimer = null;
 
     this.pointers = new Map();
     this.prevPinchDist = null;
@@ -347,6 +458,12 @@ export const CustomStickerEditor = {
     this.letterSpacingLabel = this.el.querySelector("#custom-letter-spacing-label");
     this.boldnessInput = this.el.querySelector("#custom-text-boldness");
     this.boldnessLabel = this.el.querySelector("#custom-text-boldness-label");
+    this.outlineOptions = this.el.querySelector("#custom-text-outline-options");
+    this.outlineRainbowBtn = this.el.querySelector("#custom-text-outline-rainbow");
+    this.outlineColorPicker = this.el.querySelector("#custom-text-outline-color");
+    this.outlineWidthInput = this.el.querySelector("#custom-text-outline-width");
+    this.outlineWidthLabel = this.el.querySelector("#custom-text-outline-width-label");
+    this.connectionBanner = document.getElementById("custom-connection-banner");
     this.stageLoader = this.el.querySelector("#custom-stage-loader");
     this.stageLoaderText = this.el.querySelector("#custom-stage-loader-text");
     this.zoomRange = this.el.querySelector("#custom-zoom-range");
@@ -375,19 +492,133 @@ export const CustomStickerEditor = {
     this.addToCartBtn = this.el.querySelector("#custom-add-to-cart-btn");
     this.errorBox = this.el.querySelector("#custom-editor-error");
 
-    if (this.topInput) this.topInput.value = this.state.topText;
-    if (this.bottomInput) this.bottomInput.value = this.state.bottomText;
-
+    this.applyInputsFromState();
     this.buildSvgDom();
     this.syncUi();
     this.renderSvg();
     this.bindEvents();
+    this.restoreDraft();
+  },
+
+  disconnected() {
+    this.state.socketDisconnected = true;
+    if (this.state.submitting) {
+      this.state.submitting = false;
+      if (this.submitTimeoutTimer) {
+        clearTimeout(this.submitTimeoutTimer);
+        this.submitTimeoutTimer = null;
+      }
+      this.showError("Connexion perdue pendant l'envoi — ton brouillon est sauvegardé, réessaie dès que ça revient.");
+    }
+    this.syncUi();
+  },
+
+  reconnected() {
+    this.state.socketDisconnected = false;
+    this.syncUi();
   },
 
   destroyed() {
+    if (this.draftSaveTimer) clearTimeout(this.draftSaveTimer);
+    if (this.submitTimeoutTimer) clearTimeout(this.submitTimeoutTimer);
     if (this.cleanupCallbacks) {
       this.cleanupCallbacks.forEach((fn) => fn());
     }
+  },
+
+  applyInputsFromState() {
+    const s = this.state;
+    if (this.topInput) this.topInput.value = s.topText;
+    if (this.bottomInput) this.bottomInput.value = s.bottomText;
+    if (this.fontSizeInput) this.fontSizeInput.value = String(s.fontSize);
+    if (this.letterSpacingInput) this.letterSpacingInput.value = String(s.letterSpacing);
+    if (this.boldnessInput) this.boldnessInput.value = String(s.textBoldness);
+    if (this.outlineWidthInput) this.outlineWidthInput.value = String(s.textOutlineWidth);
+    if (this.outlineColorPicker) this.outlineColorPicker.value = s.textOutlineColor;
+    if (this.cutoutCleanupInput) this.cutoutCleanupInput.value = String(s.cutoutCleanup);
+    if (this.dropDistanceInput) this.dropDistanceInput.value = String(s.dropDistance);
+  },
+
+  scheduleSaveDraft() {
+    if (this.draftSaveTimer) clearTimeout(this.draftSaveTimer);
+    this.draftSaveTimer = setTimeout(() => {
+      const s = this.state;
+      DraftStore.save({
+        topText: s.topText,
+        bottomText: s.bottomText,
+        textStyle: s.textStyle,
+        textOutlineColor: s.textOutlineColor,
+        textOutlineWidth: s.textOutlineWidth,
+        bgRemoved: s.bgRemoved,
+        innerBgColor: s.innerBgColor,
+        bwFilter: s.bwFilter,
+        dropShadowEnabled: s.dropShadowEnabled,
+        dropShadowColor: s.dropShadowColor,
+        dropDir: s.dropDir,
+        dropDistance: s.dropDistance,
+        cutoutCleanup: s.cutoutCleanup,
+        fontSize: s.fontSize,
+        letterSpacing: s.letterSpacing,
+        textBoldness: s.textBoldness,
+        zoom: s.zoom,
+        offsetX: s.offsetX,
+        offsetY: s.offsetY,
+        originalDataUrl: s.originalDataUrl,
+        cutoutDataUrl: s.cutoutDataUrl,
+        format: s.format,
+        customSizeMm: s.customSizeMm,
+        quantity: s.quantity,
+      });
+    }, 400);
+  },
+
+  async restoreDraft() {
+    const draft = await DraftStore.load();
+    if (!draft || typeof draft !== "object") return;
+    // Do not overwrite if user already picked a new photo before async IDB finished
+    if (this.state.originalDataUrl) return;
+
+    Object.assign(this.state, {
+      topText: typeof draft.topText === "string" ? draft.topText : this.state.topText,
+      bottomText: typeof draft.bottomText === "string" ? draft.bottomText : this.state.bottomText,
+      textStyle: ["white", "rainbow", "outline", "outline_rainbow"].includes(draft.textStyle)
+        ? draft.textStyle
+        : "white",
+      textOutlineColor:
+        typeof draft.textOutlineColor === "string" ? draft.textOutlineColor : "#ef4444",
+      textOutlineWidth: clamp(parseInt(draft.textOutlineWidth, 10) || 8, 2, 20),
+      bgRemoved: Boolean(draft.bgRemoved && draft.cutoutDataUrl),
+      innerBgColor: typeof draft.innerBgColor === "string" ? draft.innerBgColor : "#ffffff",
+      bwFilter: Boolean(draft.bwFilter),
+      dropShadowEnabled: Boolean(draft.dropShadowEnabled),
+      dropShadowColor: typeof draft.dropShadowColor === "string" ? draft.dropShadowColor : "#ff0000",
+      dropDir: DROP_DIRECTIONS[draft.dropDir] ? draft.dropDir : "ne",
+      dropDistance: clamp(parseInt(draft.dropDistance, 10) || 22, 6, 36),
+      cutoutCleanup: clamp(parseInt(draft.cutoutCleanup, 10) || 130, 40, 220),
+      fontSize: clamp(parseInt(draft.fontSize, 10) || 76, 40, 92),
+      letterSpacing: clamp(
+        Number.isNaN(parseInt(draft.letterSpacing, 10)) ? 330 : parseInt(draft.letterSpacing, 10),
+        0,
+        500
+      ),
+      textBoldness: clamp(
+        Number.isNaN(parseInt(draft.textBoldness, 10)) ? 1 : parseInt(draft.textBoldness, 10),
+        0,
+        8
+      ),
+      zoom: clamp(parseFloat(draft.zoom) || 1.0, 0.4, 4.0),
+      offsetX: clamp(parseFloat(draft.offsetX) || 0, -400, 400),
+      offsetY: clamp(parseFloat(draft.offsetY) || 0, -400, 400),
+      originalDataUrl: typeof draft.originalDataUrl === "string" ? draft.originalDataUrl : null,
+      cutoutDataUrl: typeof draft.cutoutDataUrl === "string" ? draft.cutoutDataUrl : null,
+      format: typeof draft.format === "string" ? draft.format : "standard_6x6",
+      customSizeMm: clamp(parseInt(draft.customSizeMm, 10) || 80, 20, 190),
+      quantity: clamp(parseInt(draft.quantity, 10) || 1, 1, 99),
+    });
+
+    this.applyInputsFromState();
+    this.syncUi();
+    this.renderSvg();
   },
 
   computeDropOffsets() {
@@ -588,7 +819,9 @@ export const CustomStickerEditor = {
       s.textStyle,
       s.fontSize,
       s.letterSpacing,
-      s.textBoldness
+      s.textBoldness,
+      s.textOutlineColor,
+      s.textOutlineWidth
     );
     this.appendCurvedText(
       s.bottomText.trim(),
@@ -596,11 +829,22 @@ export const CustomStickerEditor = {
       s.textStyle,
       s.fontSize,
       s.letterSpacing,
-      s.textBoldness
+      s.textBoldness,
+      s.textOutlineColor,
+      s.textOutlineWidth
     );
   },
 
-  appendCurvedText(text, position, style, fontSize, letterSpacing, boldness = 1) {
+  appendCurvedText(
+    text,
+    position,
+    style,
+    fontSize,
+    letterSpacing,
+    boldness = 1,
+    outlineColor = "#ef4444",
+    outlineWidth = 8
+  ) {
     if (!text) return;
 
     const graphemes = Array.from(text);
@@ -611,7 +855,9 @@ export const CustomStickerEditor = {
     const radius = 445.0;
     const totalAngle = totalLen / radius;
     const fontWeight = boldness === 0 ? "700" : "900";
-    const boldStroke = (fontSize * Math.max(0, boldness - 1) * 0.01).toFixed(2);
+    const boldStrokeNum = fontSize * Math.max(0, boldness - 1) * 0.01;
+    const boldStroke = boldStrokeNum.toFixed(2);
+    const hasOutline = style === "outline" || style === "outline_rainbow";
 
     const startAngle =
       position === "top" ? -Math.PI / 2 - totalAngle / 2 : Math.PI / 2 + totalAngle / 2;
@@ -634,6 +880,32 @@ export const CustomStickerEditor = {
 
       const x = (500 + radius * Math.cos(theta)).toFixed(2);
       const y = (500 + radius * Math.sin(theta)).toFixed(2);
+      const rotAttr = `rotate(${rotDeg.toFixed(2)} ${x} ${y})`;
+
+      if (hasOutline) {
+        const strokeColor =
+          style === "outline_rainbow"
+            ? RAINBOW_PALETTE[colorIdx % RAINBOW_PALETTE.length]
+            : outlineColor;
+        const outerStroke = (boldStrokeNum + 2 * outlineWidth).toFixed(2);
+
+        const outlineNode = document.createElementNS(SVG_NS, "text");
+        outlineNode.setAttribute("x", x);
+        outlineNode.setAttribute("y", y);
+        outlineNode.setAttribute("dy", "0.35em");
+        outlineNode.setAttribute("transform", rotAttr);
+        outlineNode.setAttribute("font-family", FONT_FAMILY);
+        outlineNode.setAttribute("font-weight", fontWeight);
+        outlineNode.setAttribute("font-size", String(fontSize));
+        outlineNode.setAttribute("text-anchor", "middle");
+        outlineNode.setAttribute("fill", "none");
+        outlineNode.setAttribute("stroke", strokeColor);
+        outlineNode.setAttribute("stroke-width", outerStroke);
+        outlineNode.setAttribute("stroke-linejoin", "round");
+        outlineNode.setAttribute("stroke-linecap", "round");
+        outlineNode.textContent = ch;
+        this.textLayer.appendChild(outlineNode);
+      }
 
       const color =
         style === "rainbow"
@@ -645,7 +917,7 @@ export const CustomStickerEditor = {
       t.setAttribute("x", x);
       t.setAttribute("y", y);
       t.setAttribute("dy", "0.35em");
-      t.setAttribute("transform", `rotate(${rotDeg.toFixed(2)} ${x} ${y})`);
+      t.setAttribute("transform", rotAttr);
       t.setAttribute("font-family", FONT_FAMILY);
       t.setAttribute("font-weight", fontWeight);
       t.setAttribute("font-size", String(fontSize));
@@ -762,8 +1034,41 @@ export const CustomStickerEditor = {
       btn.classList.toggle("ring-offset-2", active);
     });
 
+    if (this.connectionBanner) {
+      const showConn = s.offline || s.socketDisconnected;
+      this.connectionBanner.classList.toggle("hidden", !showConn);
+      this.connectionBanner.classList.toggle("flex", showConn);
+    }
+
+    const outlineActive = s.textStyle === "outline" || s.textStyle === "outline_rainbow";
+    if (this.outlineOptions) {
+      this.outlineOptions.classList.toggle("hidden", !outlineActive);
+    }
+    if (this.outlineColorPicker) {
+      this.outlineColorPicker.value = s.textOutlineColor;
+    }
+    if (this.outlineWidthLabel) {
+      this.outlineWidthLabel.textContent = `${s.textOutlineWidth} px`;
+    }
+    if (this.outlineRainbowBtn) {
+      const isRainbowOutline = s.textStyle === "outline_rainbow";
+      this.outlineRainbowBtn.classList.toggle("ring-2", isRainbowOutline);
+      this.outlineRainbowBtn.classList.toggle("ring-zinc-900", isRainbowOutline);
+      this.outlineRainbowBtn.classList.toggle("ring-offset-2", isRainbowOutline);
+    }
+    this.el.querySelectorAll("button[data-outline-swatch]").forEach((btn) => {
+      const active =
+        s.textStyle === "outline" &&
+        s.textOutlineColor.toLowerCase() === btn.dataset.outlineSwatch.toLowerCase();
+      btn.classList.toggle("ring-2", active);
+      btn.classList.toggle("ring-zinc-900", active);
+      btn.classList.toggle("ring-offset-2", active);
+    });
+
     this.el.querySelectorAll("button[data-text-style]").forEach((btn) => {
-      const active = s.textStyle === btn.dataset.textStyle;
+      const targetStyle = btn.dataset.textStyle;
+      const active =
+        targetStyle === "outline" ? outlineActive : s.textStyle === targetStyle;
       btn.classList.toggle("border-zinc-900", active);
       btn.classList.toggle("bg-zinc-900", active);
       btn.classList.toggle("text-white", active);
@@ -848,7 +1153,7 @@ export const CustomStickerEditor = {
     }
 
     try {
-      const dataUrl = await fileToScaledDataUrl(file, 1600);
+      const dataUrl = await fileToScaledDataUrl(file, 1200);
       this.state.originalDataUrl = dataUrl;
       this.state.rawCutoutDataUrl = null;
       this.state.cutoutDataUrl = null;
@@ -857,6 +1162,7 @@ export const CustomStickerEditor = {
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
       this.state.offsetY = 0;
+      this.scheduleSaveDraft();
     } catch (err) {
       this.showError(err.message || "Impossible de charger cette image.");
     } finally {
@@ -902,22 +1208,44 @@ export const CustomStickerEditor = {
     if (this.stageLoaderText) this.stageLoaderText.textContent = "Détourage IA...";
 
     try {
-      const inputBlob = dataUrlToBlob(this.state.originalDataUrl);
-      const outBlob = await removeBackground(inputBlob, {
-        model: "isnet_fp16",
-        output: { format: "image/png" },
-        progress: (key, current, total) => {
-          if (total > 0 && this.bgProgressBar && this.bgProgressText) {
-            const pct = clamp(Math.round((current / total) * 100), 5, 96);
-            this.bgProgressBar.style.width = `${pct}%`;
-            const phase = key && key.includes("fetch") ? "Téléchargement modèle IA" : "Détourage du sujet";
-            this.bgProgressText.textContent = `${phase} (${pct}%)...`;
-            if (this.stageLoaderText) {
-              this.stageLoaderText.textContent = `${phase} (${pct}%)`;
+      const aiDataUrl = await scaleDataUrlForAi(this.state.originalDataUrl, 1024);
+      const inputBlob = dataUrlToBlob(aiDataUrl);
+
+      const runRemoval = () =>
+        removeBackground(inputBlob, {
+          model: "isnet_quint8",
+          fetchArgs: { cache: "force-cache" },
+          output: { format: "image/png" },
+          progress: (key, current, total) => {
+            if (total > 0 && this.bgProgressBar && this.bgProgressText) {
+              const pct = clamp(Math.round((current / total) * 100), 5, 96);
+              this.bgProgressBar.style.width = `${pct}%`;
+              const phase =
+                key && key.includes("fetch")
+                  ? "Téléchargement modèle IA"
+                  : "Détourage du sujet";
+              this.bgProgressText.textContent = `${phase} (${pct}%)...`;
+              if (this.stageLoaderText) {
+                this.stageLoaderText.textContent = `${phase} (${pct}%)`;
+              }
             }
+          },
+        });
+
+      let outBlob;
+      try {
+        outBlob = await runRemoval();
+      } catch (firstErr) {
+        if (navigator.onLine) {
+          if (this.bgProgressText) {
+            this.bgProgressText.textContent = "Nouvelle tentative réseau...";
           }
-        },
-      });
+          await new Promise((r) => setTimeout(r, 1500));
+          outBlob = await runRemoval();
+        } else {
+          throw firstErr;
+        }
+      }
 
       const rawDataUrl = await blobToDataUrl(outBlob);
       this.state.rawCutoutDataUrl = rawDataUrl;
@@ -926,8 +1254,13 @@ export const CustomStickerEditor = {
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
       this.state.offsetY = 0;
+      this.scheduleSaveDraft();
     } catch (_err) {
-      this.showError("Le détourage automatique a échoué sur cette image. Réessaie ou utilise l'image complète.");
+      this.showError(
+        navigator.onLine
+          ? "Le détourage automatique a échoué sur cette image. Réessaie ou utilise l'image complète."
+          : "Connexion absente pour télécharger le modèle IA. Utilise l'image complète ou réessaie avec du réseau."
+      );
     } finally {
       this.state.busyBgRemoval = false;
       if (this.bgProgressWrap) this.bgProgressWrap.classList.add("hidden");
@@ -946,9 +1279,31 @@ export const CustomStickerEditor = {
     }
     if (s.submitting || s.busyBgRemoval || s.busyUpload) return;
 
+    if (
+      !navigator.onLine ||
+      s.socketDisconnected ||
+      (window.liveSocket && typeof window.liveSocket.isConnected === "function" && !window.liveSocket.isConnected())
+    ) {
+      this.showError(
+        "Connexion interrompue : attends le retour du réseau puis réessaie (ton brouillon est sauvegardé)."
+      );
+      return;
+    }
+
     this.showError(null);
     s.submitting = true;
     this.syncUi();
+
+    if (this.submitTimeoutTimer) clearTimeout(this.submitTimeoutTimer);
+    this.submitTimeoutTimer = setTimeout(() => {
+      if (this.state.submitting) {
+        this.state.submitting = false;
+        this.showError(
+          "Connexion trop lente ou coupée — ton brouillon est sauvegardé, clique pour réessayer."
+        );
+        this.syncUi();
+      }
+    }, 30000);
 
     const { dx, dy } = this.computeDropOffsets();
 
@@ -958,6 +1313,8 @@ export const CustomStickerEditor = {
         top_text: s.topText,
         bottom_text: s.bottomText,
         text_style: s.textStyle,
+        text_outline_color: s.textOutlineColor,
+        text_outline_width: s.textOutlineWidth,
         inner_bg_color: s.bgRemoved ? s.innerBgColor : "#ffffff",
         font_size: s.fontSize,
         letter_spacing: s.letterSpacing,
@@ -976,6 +1333,10 @@ export const CustomStickerEditor = {
         quantity: s.quantity,
       },
       (reply) => {
+        if (this.submitTimeoutTimer) {
+          clearTimeout(this.submitTimeoutTimer);
+          this.submitTimeoutTimer = null;
+        }
         s.submitting = false;
         if (reply && reply.ok) {
           s.quantity = 1;
@@ -1020,20 +1381,44 @@ export const CustomStickerEditor = {
       if (file) this.handleFileSelected(file);
     });
 
+    on(window, "online", () => {
+      this.state.offline = false;
+      this.syncUi();
+    });
+    on(window, "offline", () => {
+      this.state.offline = true;
+      this.syncUi();
+    });
+
+    on(this.el.querySelector("#custom-reset-draft-btn"), "click", () => {
+      const offline = this.state.offline;
+      const socketDisconnected = this.state.socketDisconnected;
+      this.state = { ...defaultEditorState(), offline, socketDisconnected };
+      if (this.photoInput) this.photoInput.value = "";
+      this.showError(null);
+      this.applyInputsFromState();
+      this.syncUi();
+      this.renderSvg();
+      DraftStore.clear();
+    });
+
     on(this.topInput, "input", (e) => {
       this.state.topText = e.target.value;
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.bottomInput, "input", (e) => {
       this.state.bottomText = e.target.value;
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.fontSizeInput, "input", (e) => {
       this.state.fontSize = clamp(parseInt(e.target.value, 10) || 76, 40, 92);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.letterSpacingInput, "input", (e) => {
@@ -1041,6 +1426,7 @@ export const CustomStickerEditor = {
       this.state.letterSpacing = clamp(Number.isNaN(parsed) ? 330 : parsed, 0, 500);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.boldnessInput, "input", (e) => {
@@ -1048,6 +1434,39 @@ export const CustomStickerEditor = {
       this.state.textBoldness = clamp(Number.isNaN(parsed) ? 1 : parsed, 0, 8);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
+    });
+
+    on(this.outlineRainbowBtn, "click", () => {
+      this.state.textStyle = "outline_rainbow";
+      this.syncUi();
+      this.renderSvg();
+      this.scheduleSaveDraft();
+    });
+
+    this.el.querySelectorAll("button[data-outline-swatch]").forEach((btn) => {
+      on(btn, "click", () => {
+        this.state.textStyle = "outline";
+        this.state.textOutlineColor = btn.dataset.outlineSwatch;
+        this.syncUi();
+        this.renderSvg();
+        this.scheduleSaveDraft();
+      });
+    });
+
+    on(this.outlineColorPicker, "input", (e) => {
+      this.state.textStyle = "outline";
+      this.state.textOutlineColor = e.target.value;
+      this.syncUi();
+      this.renderSvg();
+      this.scheduleSaveDraft();
+    });
+
+    on(this.outlineWidthInput, "input", (e) => {
+      this.state.textOutlineWidth = clamp(parseInt(e.target.value, 10) || 8, 2, 20);
+      this.syncUi();
+      this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.bwToggleBtn, "click", () => {
@@ -1147,9 +1566,16 @@ export const CustomStickerEditor = {
 
     this.el.querySelectorAll("button[data-text-style]").forEach((btn) => {
       on(btn, "click", () => {
-        this.state.textStyle = btn.dataset.textStyle;
+        const nextStyle = btn.dataset.textStyle;
+        if (nextStyle === "outline") {
+          this.state.textStyle =
+            this.state.textStyle === "outline_rainbow" ? "outline_rainbow" : "outline";
+        } else {
+          this.state.textStyle = nextStyle;
+        }
         this.syncUi();
         this.renderSvg();
+        this.scheduleSaveDraft();
       });
     });
 

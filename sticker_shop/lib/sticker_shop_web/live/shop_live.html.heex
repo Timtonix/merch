@@ -5,7 +5,7 @@
         id="landing-hero"
         class="mx-auto max-w-4xl space-y-8 py-4 sm:py-10"
       >
-        <div class="rounded-3xl border border-zinc-200/80 bg-white p-6 text-center shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-900">
+        <div class="rounded-3xl border border-zinc-200/80 bg-white p-4 text-center shadow-sm sm:p-10 dark:border-zinc-800 dark:bg-zinc-900">
           <img
             src={~p"/images/hero_logo.png"}
             alt="Stickers Antifascistes"
@@ -21,7 +21,7 @@
 
           <div
             :if={@landing_preview_stickers != []}
-            class="mt-6 flex items-center justify-center gap-3 overflow-hidden py-1"
+            class="mt-6 flex flex-wrap items-center justify-center gap-2.5 py-1 sm:gap-3"
           >
             <img
               :for={sticker <- @landing_preview_stickers}
@@ -136,7 +136,7 @@
       <!-- Barre de filtres sticky : Rail horizontal de catégories + Recherche & Densité 2/3/4 -->
       <div
         :if={@live_action in [:index, :shared_sticker]}
-        class="sticky top-[64px] z-30 -mx-3.5 border-y border-zinc-200/80 bg-base-100/90 px-3.5 py-2.5 backdrop-blur-md dark:border-zinc-800/90 sm:mx-0 sm:rounded-2xl sm:border sm:px-4 sm:py-3 sm:shadow-2xs"
+        class="sticky top-[56px] z-30 w-full max-w-full rounded-2xl border border-zinc-200/80 bg-base-100/90 px-3 py-2.5 shadow-2xs backdrop-blur-md sm:top-[64px] sm:px-4 sm:py-3 dark:border-zinc-800/90"
       >
         <!-- Rail de catégories scrollable horizontalement sur mobile -->
         <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar sm:flex-wrap sm:overflow-visible sm:pb-0">
@@ -790,7 +790,7 @@
               phx-submit="place_order"
               class="mt-4 space-y-2"
             >
-              <div class="grid grid-cols-2 gap-2">
+              <div class="grid grid-cols-2 gap-2 [&>*]:min-w-0">
                 <.input
                   field={@form[:first_name]}
                   type="text"
@@ -897,7 +897,7 @@
           <div
             id="sticker-order-modal"
             phx-window-keydown="modal_keydown"
-            class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-md sm:rounded-3xl sm:p-6"
+            class="relative z-10 max-h-[92dvh] w-full overflow-y-auto overflow-x-hidden rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-md sm:rounded-3xl sm:p-6"
           >
             <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 sm:hidden" />
 
@@ -1195,7 +1195,7 @@
                 <span class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
                   Choisir la taille
                 </span>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-2 gap-2 [&>*]:min-w-0">
                   <%= for format <- sticker_formats do %>
                     <% fmt_qty = quantity(@quantities, sticker.id, format.id) %>
                     <% fmt_price = Formats.price_for(sticker.unit_price_cents, format.id) %>
@@ -1307,7 +1307,7 @@
                       class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
                     />
                     <div class="flex justify-between text-[10px] font-medium tabular-nums text-zinc-400">
-                      <span>{div(custom_bounds.min_mm, 10)} cm (min 0,15 €)</span>
+                      <span>{div(custom_bounds.min_mm, 10)} cm (0,15 € ≤ 4 cm · 0,20 €+ au-delà)</span>
                       <span>{div(custom_bounds.max_mm, 10)} cm max</span>
                     </div>
                   </form>

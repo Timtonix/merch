@@ -37,6 +37,14 @@ config :sticker_shop, :order_notifications,
       "Tes stickers sont prêts à l'atelier ! Contacte-moi ou passe me voir pour les récupérer."
     )
 
+sheet_cost_cents =
+  case Integer.parse(String.trim(System.get_env("SHEET_COST_CENTS") || "140")) do
+    {val, ""} when val > 0 -> val
+    _ -> 140
+  end
+
+config :sticker_shop, :sheet_cost_cents, sheet_cost_cents
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :sticker_shop, StickerShopWeb.Endpoint,

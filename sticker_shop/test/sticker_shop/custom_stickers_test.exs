@@ -108,10 +108,10 @@ defmodule StickerShop.CustomStickersTest do
       refute CustomSticker.changeset(%CustomSticker{}, Map.put(attrs, :text_boldness, 9)).valid?
     end
 
-    test "CustomSticker schema only allows white and rainbow text styles" do
-      assert CustomSticker.text_styles() == ["white", "rainbow"]
+    test "CustomSticker schema allows white, rainbow, outline and outline_rainbow and validates outline width" do
+      assert CustomSticker.text_styles() == ["white", "rainbow", "outline", "outline_rainbow"]
 
-      cs =
+      cs_invalid =
         CustomSticker.changeset(%CustomSticker{}, %{
           public_token: "tok_12345678",
           source_image_path: "/a.png",
@@ -119,8 +119,87 @@ defmodule StickerShop.CustomStickersTest do
           text_style: "white_red_outline"
         })
 
-      refute cs.valid?
-      assert errors_on(cs).text_style != []
+      refute cs_invalid.valid?
+      assert errors_on(cs_invalid).text_style != []
+
+      cs_outline =
+        CustomSticker.changeset(%CustomSticker{}, %{
+          public_token: "tok_12345678",
+          source_image_path: "/a.png",
+          rendered_image_path: "/b.png",
+          text_style: "outline",
+          text_outline_color: "#3b82f6",
+          text_outline_width: 10
+        })
+
+      assert cs_outline.valid?
+
+      cs_bad_width =
+        CustomSticker.changeset(%CustomSticker{}, %{
+          public_token: "tok_12345678",
+          source_image_path: "/a.png",
+          rendered_image_path: "/b.png",
+          text_style: "outline_rainbow",
+          text_outline_width: 30
+        })
+
+      refute cs_bad_width.valid?
+      assert errors_on(cs_bad_width).text_outline_width != []
+    end
+
+    test "SvgBuilder and Renderer render two-layer white text with solid or rainbow outline" do
+      svg_solid =
+        SvgBuilder.build(
+          %{
+            top_text: "BORDURE",
+            bottom_text: "ROUGE",
+            text_style: "outline",
+            text_outline_color: "#ff0000",
+            text_outline_width: 8
+          },
+          valid_png_data_url()
+        )
+
+      assert svg_solid =~ ~s(fill="none" stroke="#ff0000" stroke-width="16.00")
+      assert svg_solid =~ ~s(fill="#ffffff" stroke="none")
+
+      svg_rainbow =
+        SvgBuilder.build(
+          %{
+            top_text: "MULTICOLORE",
+            bottom_text: "",
+            text_style: "outline_rainbow",
+            text_outline_width: 8
+          },
+          valid_png_data_url()
+        )
+
+      assert svg_rainbow =~ ~s(fill="none" stroke="#fc3030" stroke-width="16.00")
+      assert svg_rainbow =~ ~s(fill="none" stroke="#fc741c" stroke-width="16.00")
+
+      out_outline =
+        Path.join(
+          System.tmp_dir!(),
+          "custom_render_outline_#{System.unique_integer([:positive])}.png"
+        )
+
+      on_exit(fn -> File.rm(out_outline) end)
+
+      assert {:ok, ^out_outline} = Renderer.render_png(svg_solid, out_outline, 1000)
+      {:ok, img} = Image.open(out_outline)
+      {:ok, top_crop} = Image.crop(img, 350, 15, 300, 90)
+      {:ok, top_rgba} = Vix.Vips.Image.write_to_binary(top_crop)
+
+      pixels = top_rgba |> :binary.bin_to_list() |> Enum.chunk_every(4)
+
+      white_px =
+        Enum.count(pixels, fn [r, g, b, a] -> a > 200 and r > 220 and g > 220 and b > 220 end)
+
+      red_px =
+        Enum.count(pixels, fn [r, g, b, a] -> a > 200 and r > 180 and g < 60 and b < 60 end)
+
+      assert white_px > 300
+      assert red_px > 200
     end
 
     test "builds SVG filter for B&W and hard drop shadow without blur" do

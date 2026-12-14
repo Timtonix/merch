@@ -30,10 +30,20 @@ defmodule StickerShopWeb.CustomStickerEditor do
 
         <span
           id="custom-retention-notice"
-          class="inline-flex items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/80 px-3 py-1 text-[11px] font-medium text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/80 px-3 py-1 text-[11px] font-medium leading-snug text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
         >
           <.icon name="hero-clock" class="size-3.5 shrink-0" />
           <span>Créations privées conservées 7 jours (sauf ajout au catalogue)</span>
+        </span>
+      </div>
+
+      <div
+        id="custom-connection-banner"
+        class="hidden items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200"
+      >
+        <.icon name="hero-wifi" class="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <span>
+          Connexion instable ou hors-ligne — ton brouillon reste sauvegardé localement.
         </span>
       </div>
 
@@ -122,7 +132,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
       >
         <div class="grid items-start gap-6 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
           <!-- Colonne gauche : Aperçu SVG interactif + Zoom/Position -->
-          <div class="space-y-4 md:sticky md:top-24">
+          <div class="min-w-0 space-y-4 md:sticky md:top-24">
             <div
               id="custom-svg-stage"
               phx-update="ignore"
@@ -142,7 +152,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
             <div class="space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
               <div class="flex items-center justify-between gap-2 text-xs">
                 <span class="font-semibold text-zinc-700 dark:text-zinc-200">Zoom photo</span>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5">
                   <span
                     id="custom-zoom-label"
                     class="font-mono text-[11px] font-bold tabular-nums text-zinc-600 dark:text-zinc-300"
@@ -155,6 +165,14 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                   >
                     Recentrer
+                  </button>
+                  <button
+                    id="custom-reset-draft-btn"
+                    type="button"
+                    title="Effacer le brouillon et recommencer à zéro"
+                    class="rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-zinc-500 hover:bg-rose-50 hover:text-rose-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
+                  >
+                    Réinitialiser
                   </button>
                 </div>
               </div>
@@ -191,7 +209,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
           </div>
 
           <!-- Colonne droite : Photo, Détourage IA, Textes courbés & Panier -->
-          <div class="space-y-5">
+          <div class="min-w-0 space-y-5">
             <!-- 1. Photo & Détourage navigateur -->
             <div class="space-y-2.5">
               <span class="block text-xs font-bold uppercase tracking-wider text-zinc-500">
@@ -467,7 +485,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
               </div>
 
               <div id="custom-text-sliders" class="space-y-3">
-                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
+                <div class="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_3.75rem] sm:gap-3">
                   <label
                     for="custom-font-size"
                     class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
@@ -481,7 +499,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     max="92"
                     step="2"
                     value="76"
-                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                    class="h-2 w-full min-w-0 cursor-pointer accent-zinc-900 dark:accent-white"
                   />
                   <span
                     id="custom-font-size-label"
@@ -491,7 +509,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   </span>
                 </div>
 
-                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
+                <div class="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_3.75rem] sm:gap-3">
                   <label
                     for="custom-letter-spacing"
                     class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
@@ -505,7 +523,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     max="500"
                     step="10"
                     value="330"
-                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                    class="h-2 w-full min-w-0 cursor-pointer accent-zinc-900 dark:accent-white"
                   />
                   <span
                     id="custom-letter-spacing-label"
@@ -515,7 +533,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   </span>
                 </div>
 
-                <div class="grid grid-cols-[6.5rem_1fr_3.2rem] items-center gap-3">
+                <div class="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_3.75rem] sm:gap-3">
                   <label
                     for="custom-text-boldness"
                     class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
@@ -529,7 +547,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     max="8"
                     step="1"
                     value="1"
-                    class="h-2 w-full cursor-pointer accent-zinc-900 dark:accent-white"
+                    class="h-2 w-full min-w-0 cursor-pointer accent-zinc-900 dark:accent-white"
                   />
                   <span
                     id="custom-text-boldness-label"
@@ -540,21 +558,100 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-2">
+              <div class="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   data-text-style="white"
-                  class="rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-[0.98]"
+                  class="rounded-xl border px-2.5 py-2 text-xs font-bold transition active:scale-[0.98]"
                 >
                   Blanc
                 </button>
                 <button
                   type="button"
                   data-text-style="rainbow"
-                  class="rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-[0.98]"
+                  class="rounded-xl border px-2.5 py-2 text-xs font-bold transition active:scale-[0.98]"
                 >
                   Arc-en-ciel
                 </button>
+                <button
+                  type="button"
+                  data-text-style="outline"
+                  class="rounded-xl border px-2.5 py-2 text-xs font-bold transition active:scale-[0.98]"
+                >
+                  Bordure
+                </button>
+              </div>
+
+              <div
+                id="custom-text-outline-options"
+                class="hidden space-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    Couleur bordure :
+                  </span>
+                  <button
+                    id="custom-text-outline-rainbow"
+                    type="button"
+                    data-outline-mode="rainbow"
+                    class="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-gradient-to-r from-rose-500 via-amber-400 via-emerald-500 to-violet-500 px-2.5 py-1 text-[10px] font-bold text-white shadow-2xs transition hover:scale-105"
+                  >
+                    Multicolore
+                  </button>
+                  <button
+                    :for={
+                      {hex, title} <- [
+                        {"#ef4444", "Rouge"},
+                        {"#ec4899", "Rose"},
+                        {"#f97316", "Orange"},
+                        {"#facc15", "Jaune"},
+                        {"#22c55e", "Vert"},
+                        {"#3b82f6", "Bleu"},
+                        {"#8b5cf6", "Violet"}
+                      ]
+                    }
+                    type="button"
+                    data-outline-swatch={hex}
+                    title={title}
+                    aria-label={"Bordure #{title}"}
+                    class="size-6 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
+                    style={"background-color: #{hex};"}
+                  />
+                  <label class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                    <span>Autre</span>
+                    <input
+                      id="custom-text-outline-color"
+                      type="color"
+                      value="#ef4444"
+                      aria-label="Couleur personnalisée de la bordure"
+                      class="size-5 cursor-pointer border-0 bg-transparent p-0"
+                    />
+                  </label>
+                </div>
+
+                <div class="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_3.75rem] sm:gap-3">
+                  <label
+                    for="custom-text-outline-width"
+                    class="text-xs font-semibold text-zinc-600 dark:text-zinc-400"
+                  >
+                    Épaisseur bord.
+                  </label>
+                  <input
+                    id="custom-text-outline-width"
+                    type="range"
+                    min="2"
+                    max="20"
+                    step="1"
+                    value="8"
+                    class="h-2 w-full min-w-0 cursor-pointer accent-zinc-900 dark:accent-white"
+                  />
+                  <span
+                    id="custom-text-outline-width-label"
+                    class="text-right font-mono text-[11px] font-bold tabular-nums text-zinc-500"
+                  >
+                    8 px
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -665,7 +762,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   id="custom-add-to-cart-btn"
                   type="button"
                   disabled
-                  class="inline-flex min-w-[210px] flex-1 items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  class="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto sm:flex-1 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
                 >
                   <.icon name="hero-shopping-bag" class="size-4" />
                   <span data-submit-label>Créer & ajouter au panier (0,20 €)</span>

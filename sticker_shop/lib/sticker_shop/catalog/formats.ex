@@ -333,7 +333,7 @@ defmodule StickerShop.Catalog.Formats do
 
   @doc """
   Calcule le tarif proportionnel à la surface (`0,50 c/cm²` × `base_price / 20`,
-  arrondi à 5c, plancher `15c`).
+  arrondi à 5c, plancher `15c` jusqu'à 4 cm puis `20c` minimum au-delà de 4 cm).
   """
   def custom_price_cents(base_price_cents, width_mm, height_mm)
       when is_integer(base_price_cents) and is_number(width_mm) and is_number(height_mm) do
@@ -341,7 +341,15 @@ defmodule StickerShop.Catalog.Formats do
     raw = area_cm2 * 0.50 * (base_price_cents / 20.0)
     rounded = round(raw / 5.0) * 5
     capped = if base_price_cents <= 20, do: min(rounded, 250), else: rounded
-    max(@min_custom_price_cents, capped)
+
+    floor_cents =
+      if max(width_mm, height_mm) <= 40 do
+        max(@min_custom_price_cents, round(base_price_cents * 0.75))
+      else
+        max(20, base_price_cents)
+      end
+
+    max(floor_cents, capped)
   end
 
   @doc """

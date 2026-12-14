@@ -16,14 +16,14 @@
         </h1>
       </div>
 
-      <div class="flex items-center gap-2 self-start rounded-2xl bg-zinc-100 p-1 dark:bg-zinc-800/80">
+      <div class="flex w-full max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl bg-zinc-100 p-1 no-scrollbar sm:w-auto sm:self-start dark:bg-zinc-800/80">
         <button
           id="tab-orders-btn"
           type="button"
           phx-click="switch_tab"
           phx-value-tab="orders"
           class={[
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition",
+            "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm",
             if(@tab == :orders,
               do: "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-white",
               else:
@@ -47,7 +47,7 @@
           phx-click="switch_tab"
           phx-value-tab="stickers"
           class={[
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition",
+            "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm",
             if(@tab == :stickers,
               do: "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-white",
               else:
@@ -75,7 +75,7 @@
           phx-click="switch_tab"
           phx-value-tab="promos"
           class={[
-            "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition",
+            "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium transition sm:px-4 sm:text-sm",
             if(@tab == :promos,
               do: "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-white",
               else:
@@ -96,11 +96,11 @@
     </div>
 
     <%= if @tab == :orders do %>
-      <!-- Synthèse compacte en 2 colonnes : Impression A4 + Trésorerie -->
-      <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <!-- Synthèse compacte en 3 colonnes : Impression A4 + Trésorerie + Coûts -->
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <section
           id="print-summary-banner"
-          class="flex flex-col justify-between gap-4 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
+          class="flex min-w-0 flex-col justify-between gap-4 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
@@ -128,7 +128,11 @@
                 sticker(s)
               </span>
               <span class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-100 px-2.5 py-1 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
-                <strong id="summary-estimated-pages">{@estimated_pages}</strong> page(s) A4
+                <strong id="summary-estimated-pages">{@estimated_pages}</strong>
+                page(s) A4 <span class="opacity-60">·</span>
+                <span id="summary-pending-cost" class="tabular-nums">
+                  Coût ~{Catalog.format_price_cents(@cost_summary.pending_cost_cents)}
+                </span>
               </span>
             </div>
           </div>
@@ -165,7 +169,7 @@
         <!-- Trésorerie & Paiements -->
         <section
           id="payment-summary-banner"
-          class="flex flex-col justify-between gap-3 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
+          class="flex min-w-0 flex-col justify-between gap-3 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div class="grid grid-cols-2 gap-3">
             <div class="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
@@ -231,6 +235,95 @@
                 style={"width: #{@payment_summary.paid_percent}%"}
               />
             </div>
+          </div>
+        </section>
+
+        <!-- Coûts & Bénéfice (1,40 € / feuille A4) -->
+        <section
+          id="cost-summary-banner"
+          class="flex min-w-0 flex-col justify-between gap-3 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-200">
+              Coûts & Bénéfice
+            </span>
+            <span class="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              {Catalog.format_price_cents(@cost_summary.sheet_cost_cents)} / A4
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="min-w-0 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+                Coût feuilles
+              </span>
+              <p
+                id="summary-total-cost"
+                class="mt-0.5 text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+              >
+                {Catalog.format_price_cents(@cost_summary.total_cost_cents)}
+              </p>
+              <p class="mt-1 truncate text-[10px] text-zinc-500 dark:text-zinc-400">
+                {@cost_summary.total_pages} feuille(s) ({@cost_summary.printed_pages} imp. + {@cost_summary.pending_pages} à imp.)
+              </p>
+            </div>
+
+            <div class={[
+              "min-w-0 rounded-2xl border p-3",
+              if(@cost_summary.net_profit_cents >= 0,
+                do:
+                  "border-emerald-200/80 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30",
+                else:
+                  "border-rose-200/80 bg-rose-50/70 dark:border-rose-900/50 dark:bg-rose-950/30"
+              )
+            ]}>
+              <span class={[
+                "text-[11px] font-bold uppercase tracking-wider",
+                if(@cost_summary.net_profit_cents >= 0,
+                  do: "text-emerald-800 dark:text-emerald-300",
+                  else: "text-rose-800 dark:text-rose-300"
+                )
+              ]}>
+                Bénéfice net
+              </span>
+              <p
+                id="summary-net-profit"
+                class={[
+                  "mt-0.5 text-xl font-bold tabular-nums",
+                  if(@cost_summary.net_profit_cents >= 0,
+                    do: "text-emerald-950 dark:text-emerald-100",
+                    else: "text-rose-950 dark:text-rose-100"
+                  )
+                ]}
+              >
+                {Catalog.format_price_cents(@cost_summary.net_profit_cents)}
+              </p>
+              <p class={[
+                "mt-1 text-[10px] font-semibold tabular-nums",
+                if(@cost_summary.net_profit_cents >= 0,
+                  do: "text-emerald-800/85 dark:text-emerald-300/90",
+                  else: "text-rose-800/85 dark:text-rose-300/90"
+                )
+              ]}>
+                Marge {@cost_summary.margin_percent}%
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-500">
+            <span>Solde encaissé net :</span>
+            <strong
+              id="summary-cash-balance"
+              class={[
+                "tabular-nums",
+                if(@cost_summary.cash_balance_cents >= 0,
+                  do: "text-emerald-700 dark:text-emerald-400",
+                  else: "text-rose-600 dark:text-rose-400"
+                )
+              ]}
+            >
+              {Catalog.format_price_cents(@cost_summary.cash_balance_cents)}
+            </strong>
           </div>
         </section>
       </div>
@@ -428,15 +521,25 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-col items-end gap-0.5">
+              <div class="flex items-center gap-2">
+                <span
+                  :if={order.discount_cents > 0}
+                  class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300"
+                >
+                  {order.promo_code || "Promo"} (-{Catalog.format_price_cents(
+                    order.discount_cents
+                  )})
+                </span>
+                <span class="text-base font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
+                  {Catalog.format_price_cents(order.total_cents)}
+                </span>
+              </div>
               <span
-                :if={order.discount_cents > 0}
-                class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300"
+                :if={order.status != :cancelled}
+                class="text-[10px] font-medium tabular-nums text-zinc-400"
               >
-                {order.promo_code || "Promo"} (-{Catalog.format_price_cents(order.discount_cents)})
-              </span>
-              <span class="text-base font-bold tabular-nums text-zinc-900 dark:text-zinc-50">
-                {Catalog.format_price_cents(order.total_cents)}
+                coût ~{Catalog.format_price_cents(Orders.estimated_order_cost_cents(order))}
               </span>
             </div>
           </div>
@@ -628,7 +731,7 @@
     <%= if @tab == :stickers do %>
       <!-- Onglet Catalogue, Catégories & Upload -->
       <div class="grid items-start gap-8 lg:grid-cols-[24rem_minmax(0,1fr)]">
-        <div class="space-y-6">
+        <div class="min-w-0 space-y-6">
           <!-- Formulaire d'ajout / Upload de sticker -->
           <aside class="rounded-3xl border border-zinc-200/80 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
             <div class="flex items-center gap-2">
@@ -1813,7 +1916,7 @@
       <div class="grid items-start gap-8 lg:grid-cols-[26rem_minmax(0,1fr)]">
         <aside
           id="promo-creator-card"
-          class="rounded-3xl border border-zinc-200/80 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+          class="min-w-0 rounded-3xl border border-zinc-200/80 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div class="flex items-center gap-2">
             <span class="flex size-7 items-center justify-center rounded-lg bg-emerald-600 text-white">
@@ -1987,7 +2090,7 @@
                 <div
                   :for={{tier, idx} <- Enum.with_index(@promo_tiers)}
                   id={"promo-tier-row-#{idx}"}
-                  class="flex items-center gap-1.5 text-xs"
+                  class="flex flex-wrap items-center gap-1.5 text-xs"
                 >
                   <span class="shrink-0 text-[11px] font-medium text-zinc-500">Dès</span>
                   <input

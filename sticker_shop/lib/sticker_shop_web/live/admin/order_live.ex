@@ -6,7 +6,6 @@ defmodule StickerShopWeb.Admin.OrderLive do
   alias StickerShop.CustomStickers
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
-  alias StickerShop.Printing.SheetPacker
   alias StickerShop.Promotions
   alias StickerShop.Promotions.Promotion
 
@@ -1400,6 +1399,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     cancelled_orders = Enum.filter(all_orders, &(&1.status == :cancelled))
     pending_stickers_count = Orders.count_stickers_in_orders(pending_orders)
     payment_summary = Orders.payment_summary(all_orders)
+    cost_summary = Orders.cost_summary(all_orders)
 
     socket
     |> assign(:all_orders_count, length(all_orders))
@@ -1410,8 +1410,9 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:unpaid_orders_count, payment_summary.unpaid_count)
     |> assign(:paid_orders_count, payment_summary.paid_count)
     |> assign(:payment_summary, payment_summary)
+    |> assign(:cost_summary, cost_summary)
     |> assign(:pending_stickers_count, pending_stickers_count)
-    |> assign(:estimated_pages, SheetPacker.estimate_pages_for_orders(pending_orders))
+    |> assign(:estimated_pages, cost_summary.pending_pages)
   end
 
   defp refresh_all(socket) do

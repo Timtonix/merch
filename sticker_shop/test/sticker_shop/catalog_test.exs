@@ -345,10 +345,14 @@ defmodule StickerShop.CatalogTest do
       # single_size_only ignores custom format
       assert Formats.get_for_sticker(single, "custom_100mm").id == "standard_6x6"
 
-      # Proportional surface pricing floored at 15c
+      # Proportional surface pricing: 15c up to 40mm, then at least base price (20c) above 40mm
       assert Formats.price_for_sticker(square, "custom_30mm") == 15
       assert Formats.price_for_sticker(square, "custom_40mm") == 15
+      assert Formats.price_for_sticker(square, "custom_45mm") == 20
+      assert Formats.price_for_sticker(square, "custom_50mm") == 20
+      assert Formats.price_for_sticker(square, "custom_55mm") == 20
       assert Formats.price_for_sticker(square, "custom_60mm") == 20
+      assert Formats.price_for_sticker(square, "custom_70mm") == 25
       assert Formats.price_for_sticker(square, "custom_80mm") == 30
       assert Formats.price_for_sticker(square, "custom_100mm") == 50
       assert Formats.price_for_sticker(square, "custom_120mm") == 70
@@ -356,8 +360,12 @@ defmodule StickerShop.CatalogTest do
       assert Formats.price_for_sticker(square, "custom_190mm") == 180
 
       # Scales linearly with sticker base price (30c = 1.5x of 20c)
+      assert Formats.price_for_sticker(shiny, "custom_40mm") == 23
+      assert Formats.price_for_sticker(shiny, "custom_50mm") == 30
       assert Formats.price_for_sticker(shiny, "custom_100mm") == 75
-      # Rect 10x5cm = 50cm2 at 20c base -> 25c
+      # Rect 4x2cm -> 15c, 5x2.5cm -> 20c, 10x5cm = 50cm2 -> 25c
+      assert Formats.price_for_sticker(rect, "custom_40mm") == 15
+      assert Formats.price_for_sticker(rect, "custom_50mm") == 20
       assert Formats.price_for_sticker(rect, "custom_100mm") == 25
     end
   end

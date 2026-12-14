@@ -870,4 +870,33 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert item.height_mm == 120
     assert item.unit_price_cents == 70
   end
+
+  test "renders text outline controls, connection banner, draft reset and 20c price for 5cm custom size",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, view, _html} = live(conn, ~p"/creer")
+
+    assert has_element?(view, "#custom-text-outline-options")
+    assert has_element?(view, "#custom-text-outline-rainbow")
+    assert has_element?(view, "#custom-text-outline-color")
+    assert has_element?(view, "#custom-text-outline-width")
+    assert has_element?(view, "#custom-connection-banner")
+    assert has_element?(view, "#custom-reset-draft-btn")
+
+    # Vérifie en boutique que 4 cm = 0,15 € mais 5 cm = 0,20 €
+    {:ok, shop_view, _html} = live(conn, ~p"/boutique")
+    shop_view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    shop_view |> element("#sticker-#{phoenix.id}-format-custom") |> render_click()
+
+    shop_view
+    |> form("#custom-size-form-#{phoenix.id}", %{"size_mm" => "40"})
+    |> render_change()
+
+    assert has_element?(shop_view, "#sticker-price-#{phoenix.id}", "0,15 €")
+
+    shop_view
+    |> form("#custom-size-form-#{phoenix.id}", %{"size_mm" => "50"})
+    |> render_change()
+
+    assert has_element?(shop_view, "#sticker-price-#{phoenix.id}", "0,20 €")
+  end
 end

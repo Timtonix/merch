@@ -676,4 +676,17 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert Catalog.get_sticker!(sticker2.id).custom == true
     assert CustomStickers.get_by_token(custom2.public_token).publish_status == "rejected"
   end
+
+  test "displays A4 sheet costs (1.40€) and net profit summary in orders tab", %{
+    conn: conn
+  } do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    # Setup already has 12 pending 6x6cm stickers -> 1 A4 sheet (1,40 €), CA 24,00 €, bénéfice 22,60 €
+    assert has_element?(view, "#cost-summary-banner")
+    assert has_element?(view, "#summary-total-cost", "1,40 €")
+    assert has_element?(view, "#summary-pending-cost", "1,40 €")
+    assert has_element?(view, "#summary-net-profit", "22,60 €")
+  end
 end

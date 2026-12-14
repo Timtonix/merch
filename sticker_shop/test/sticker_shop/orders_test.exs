@@ -348,5 +348,48 @@ defmodule StickerShop.OrdersTest do
         assert email.html_body =~ "6,00 €"
       end)
     end
+
+    test "cost_summary/2 calculates A4 sheet costs at 1.40€ per page and net profit", %{
+      sticker: sticker
+    } do
+      {:ok, o_pending} =
+        Orders.create_order(
+          %{customer_name: "Alice", customer_email: "alice@example.com"},
+          [%{sticker_id: sticker.id, quantity: 3}]
+        )
+
+      {:ok, o_printed} =
+        Orders.create_order(
+          %{customer_name: "Bob", customer_email: "bob@example.com"},
+          [%{sticker_id: sticker.id, quantity: 2}]
+        )
+
+      {:ok, o_printed} = Orders.update_order_status(o_printed, :printed)
+      {:ok, o_printed} = Orders.toggle_order_paid(o_printed)
+
+      {:ok, o_cancelled} =
+        Orders.create_order(
+          %{customer_name: "Carol", customer_email: "carol@example.com"},
+          [%{sticker_id: sticker.id, quantity: 5}]
+        )
+
+      {:ok, o_cancelled} = Orders.update_order_status(o_cancelled, :cancelled)
+
+      summary = Orders.cost_summary([o_pending, o_printed, o_cancelled])
+      assert summary.sheet_cost_cents == 140
+      assert summary.pending_pages == 1
+      assert summary.printed_pages == 1
+      assert summary.total_pages == 2
+      assert summary.pending_cost_cents == 140
+      assert summary.printed_cost_cents == 140
+      assert summary.total_cost_cents == 280
+      assert summary.revenue_cents == o_pending.total_cents + o_printed.total_cents
+      assert summary.paid_cents == o_printed.total_cents
+      assert summary.net_profit_cents == summary.revenue_cents - 280
+      assert summary.cash_balance_cents == summary.paid_cents - 280
+
+      assert Orders.estimated_order_cost_cents(o_cancelled) == 0
+      assert Orders.estimated_order_cost_cents(o_pending) > 0
+    end
   end
 end

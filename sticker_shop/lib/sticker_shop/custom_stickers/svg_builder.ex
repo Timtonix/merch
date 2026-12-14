@@ -34,8 +34,15 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     text_style =
       case fetch_string(params, :text_style) do
         "rainbow" -> "rainbow"
+        "outline" -> "outline"
+        "outline_rainbow" -> "outline_rainbow"
         _ -> "white"
       end
+
+    text_outline_color =
+      CustomSticker.safe_hex_color(fetch_string(params, :text_outline_color), "#ef4444")
+
+    text_outline_width = fetch_int(params, :text_outline_width, 8) |> max(2) |> min(20)
 
     bg_removed = fetch_boolean(params, :bg_removed)
     bw_filter = fetch_boolean(params, :bw_filter)
@@ -112,8 +119,8 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
       <circle cx="500" cy="500" r="390" fill="none" stroke="#000000" stroke-width="5" />
 
       <!-- Textes courbés en coordonnées polaires (compatible navigateur + librsvg) -->
-      #{render_curved_text(top_text, :top, text_style, font_size, letter_spacing, text_boldness)}
-      #{render_curved_text(bottom_text, :bottom, text_style, font_size, letter_spacing, text_boldness)}
+      #{render_curved_text(top_text, :top, text_style, font_size, letter_spacing, text_boldness, text_outline_color, text_outline_width)}
+      #{render_curved_text(bottom_text, :bottom, text_style, font_size, letter_spacing, text_boldness, text_outline_color, text_outline_width)}
     </svg>
     """
   end
@@ -157,9 +164,28 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     """
   end
 
-  defp render_curved_text("", _position, _style, _font_size, _letter_spacing, _boldness), do: ""
+  defp render_curved_text(
+         "",
+         _position,
+         _style,
+         _font_size,
+         _letter_spacing,
+         _boldness,
+         _outline_color,
+         _outline_width
+       ),
+       do: ""
 
-  defp render_curved_text(text, position, style, font_size, letter_spacing, boldness) do
+  defp render_curved_text(
+         text,
+         position,
+         style,
+         font_size,
+         letter_spacing,
+         boldness,
+         text_outline_color,
+         text_outline_width
+       ) do
     graphemes = String.graphemes(text)
     glyph_widths = Enum.map(graphemes, &(char_advance_em(&1) * font_size))
     gap = font_size * (letter_spacing / 1000.0)
@@ -168,7 +194,8 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     radius = 445.0
     total_angle = total_len / radius
     font_weight = if boldness == 0, do: "700", else: "900"
-    bold_stroke = fmt_float(font_size * max(0, boldness - 1) * 0.01)
+    bold_stroke_num = font_size * max(0, boldness - 1) * 0.01
+    bold_stroke = fmt_float(bold_stroke_num)
 
     start_angle =
       if position == :top do
@@ -202,7 +229,7 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
           y_str = fmt_float(y)
           rot_str = fmt_float(rot_deg)
 
-          color =
+          fill_color =
             if style == "rainbow" do
               Enum.at(@rainbow_palette, rem(color_idx, length(@rainbow_palette)))
             else
@@ -211,15 +238,34 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
 
           stroke_attrs =
             if boldness >= 2 do
-              ~s{stroke="#{color}" stroke-width="#{bold_stroke}" stroke-linejoin="round" stroke-linecap="round"}
+              ~s{stroke="#{fill_color}" stroke-width="#{bold_stroke}" stroke-linejoin="round" stroke-linecap="round"}
             else
               ~s{stroke="none"}
             end
 
-          node =
-            ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="#{font_weight}" font-size="#{font_size}" text-anchor="middle" fill="#{color}" #{stroke_attrs}>#{xml_escape(ch)}</text>}
+          front_node =
+            ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="#{font_weight}" font-size="#{font_size}" text-anchor="middle" fill="#{fill_color}" #{stroke_attrs}>#{xml_escape(ch)}</text>}
 
-          {[node | acc], next_dist, color_idx + 1}
+          new_acc =
+            if style in ["outline", "outline_rainbow"] do
+              outline_color =
+                if style == "outline_rainbow" do
+                  Enum.at(@rainbow_palette, rem(color_idx, length(@rainbow_palette)))
+                else
+                  text_outline_color
+                end
+
+              outer_stroke = fmt_float(bold_stroke_num + 2.0 * text_outline_width)
+
+              outline_node =
+                ~s{<text x="#{x_str}" y="#{y_str}" dy="0.35em" transform="rotate(#{rot_str} #{x_str} #{y_str})" font-family="#{@font_family}" font-weight="#{font_weight}" font-size="#{font_size}" text-anchor="middle" fill="none" stroke="#{outline_color}" stroke-width="#{outer_stroke}" stroke-linejoin="round" stroke-linecap="round">#{xml_escape(ch)}</text>}
+
+              [front_node, outline_node | acc]
+            else
+              [front_node | acc]
+            end
+
+          {new_acc, next_dist, color_idx + 1}
         end
       end)
 

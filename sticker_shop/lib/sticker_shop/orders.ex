@@ -11,7 +11,10 @@ defmodule StickerShop.Orders do
   alias StickerShop.Catalog.Formats
   alias StickerShop.Catalog.Sticker
   alias StickerShop.Orders.{Order, OrderItem, OrderNotifier}
+  alias StickerShop.Printing.SheetPacker
   alias StickerShop.Promotions
+
+  @usable_a4_area_mm2 202.0 * 286.0
 
   def list_orders(criteria \\ []) do
     base_query =
@@ -221,6 +224,86 @@ defmodule StickerShop.Orders do
       paid_percent: paid_percent,
       by_method: by_method
     }
+  end
+
+  def sheet_cost_cents do
+    Application.get_env(:sticker_shop, :sheet_cost_cents, 140)
+  end
+
+  def cost_summary(orders, opts \\ []) when is_list(orders) do
+    unit_cost_cents = Keyword.get(opts, :sheet_cost_cents, sheet_cost_cents())
+    non_cancelled = Enum.reject(orders, &(&1.status == :cancelled))
+
+    pending_orders = Enum.filter(non_cancelled, &(&1.status in [:pending, :confirmed]))
+    printed_orders = Enum.filter(non_cancelled, &(&1.status in [:printed, :fulfilled]))
+
+    pending_pages = SheetPacker.estimate_pages_for_orders(pending_orders)
+    printed_pages = SheetPacker.estimate_pages_for_orders(printed_orders)
+    total_pages = pending_pages + printed_pages
+
+    pending_cost_cents = pending_pages * unit_cost_cents
+    printed_cost_cents = printed_pages * unit_cost_cents
+    total_cost_cents = total_pages * unit_cost_cents
+
+    revenue_cents = Enum.reduce(non_cancelled, 0, &(&1.total_cents + &2))
+
+    paid_cents =
+      non_cancelled
+      |> Enum.filter(& &1.paid)
+      |> Enum.reduce(0, &(&1.total_cents + &2))
+
+    net_profit_cents = revenue_cents - total_cost_cents
+    cash_balance_cents = paid_cents - total_cost_cents
+
+    margin_percent =
+      if revenue_cents > 0, do: round(net_profit_cents * 100 / revenue_cents), else: 0
+
+    %{
+      sheet_cost_cents: unit_cost_cents,
+      pending_pages: pending_pages,
+      pending_cost_cents: pending_cost_cents,
+      printed_pages: printed_pages,
+      printed_cost_cents: printed_cost_cents,
+      total_pages: total_pages,
+      total_cost_cents: total_cost_cents,
+      revenue_cents: revenue_cents,
+      paid_cents: paid_cents,
+      net_profit_cents: net_profit_cents,
+      cash_balance_cents: cash_balance_cents,
+      margin_percent: margin_percent
+    }
+  end
+
+  def estimated_order_cost_cents(order, opts \\ [])
+
+  def estimated_order_cost_cents(%Order{status: :cancelled}, _opts), do: 0
+
+  def estimated_order_cost_cents(%Order{} = order, opts) do
+    unit_cost_cents = Keyword.get(opts, :sheet_cost_cents, sheet_cost_cents())
+    items = order.order_items || []
+
+    if items == [] do
+      0
+    else
+      total_area_mm2 =
+        Enum.reduce(items, 0.0, fn item, acc ->
+          item_area_mm2 =
+            if item.format == "poster_a4" do
+              @usable_a4_area_mm2
+            else
+              {def_w, def_h} =
+                Formats.dimensions_for(item.sticker, item.format || Formats.default_id())
+
+              w = (item.width_mm || def_w || 60) * 1.0
+              h = (item.height_mm || def_h || 60) * 1.0
+              (w + 2.0) * (h + 2.0)
+            end
+
+          acc + item_area_mm2 * item.quantity
+        end)
+
+      round(total_area_mm2 / @usable_a4_area_mm2 * unit_cost_cents)
+    end
   end
 
   def change_order(%Order{} = order, attrs \\ %{}) do
