@@ -801,4 +801,50 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
       end)
     end)
   end
+
+  test "supports a dedicated presentation cover image outside unique variants", %{conn: conn} do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin?tab=merch")
+
+    cover =
+      file_input(view, "#new-merch-form", :merch_cover_image, [
+        %{name: "cover.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    images =
+      file_input(view, "#new-merch-form", :merch_images, [
+        %{name: "tirage_1.png", content: @valid_png_binary, type: "image/png"},
+        %{name: "tirage_2.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    render_upload(cover, "cover.png")
+    render_upload(images, "tirage_1.png")
+    render_upload(images, "tirage_2.png")
+
+    view
+    |> form("#new-merch-form",
+      new_merch: %{
+        "name" => "Lino Avec Couverture",
+        "product_type" => "art",
+        "price_euros" => "15.00",
+        "unique_variants" => "true"
+      }
+    )
+    |> render_submit()
+
+    assert [created] =
+             Catalog.list_merch_items() |> Enum.filter(&(&1.name == "Lino Avec Couverture"))
+
+    assert String.contains?(created.image_path, "merch_cover_")
+    assert length(created.variants) == 2
+    assert StickerShop.Catalog.Sticker.has_distinct_cover?(created)
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(created.image_path)
+
+      Enum.each(created.variants, fn v ->
+        StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(v.image_path)
+      end)
+    end)
+  end
 end

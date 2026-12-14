@@ -217,6 +217,8 @@ defmodule StickerShopWeb.Shop.Helpers do
     |> Enum.sort_by(fn line -> {line.sticker.id, line.format_id} end)
   end
 
+  def active_variant_for_sticker(_sticker, :cover), do: nil
+
   def active_variant_for_sticker(sticker, active_variant_id) do
     variants = Sticker.loaded_variants(sticker)
 

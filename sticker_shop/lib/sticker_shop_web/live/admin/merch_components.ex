@@ -162,6 +162,45 @@ defmodule StickerShopWeb.Admin.MerchComponents do
 
           <div>
             <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              Photo de présentation (couverture, hors tirage · optionnelle)
+            </label>
+            <p class="mt-0.5 text-[11px] text-zinc-500">
+              Affichée en couverture sur la galerie sans compter comme un tirage à vendre. Si vide, la 1re photo ci-dessous est utilisée.
+            </p>
+            <div
+              phx-drop-target={@uploads.merch_cover_image.ref}
+              class="mt-1.5 flex items-center justify-between gap-3 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 px-3.5 py-2.5 text-xs transition hover:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-800/40"
+            >
+              <label class="cursor-pointer font-semibold text-indigo-700 underline hover:text-indigo-500 dark:text-indigo-300">
+                Choisir une photo de couverture
+                <.live_file_input upload={@uploads.merch_cover_image} class="sr-only" />
+              </label>
+              <span class="text-[11px] text-zinc-400">1 photo max</span>
+            </div>
+
+            <div
+              :for={entry <- @uploads.merch_cover_image.entries}
+              class="mt-2 flex items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-2 text-xs dark:border-indigo-900/50 dark:bg-indigo-950/30"
+            >
+              <.live_img_preview entry={entry} class="size-10 rounded-xl bg-white object-contain" />
+              <div class="min-w-0 flex-1 truncate">
+                <p class="truncate font-medium text-zinc-800 dark:text-zinc-200">
+                  {entry.client_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                phx-click="cancel_merch_cover_upload"
+                phx-value-ref={entry.ref}
+                class="rounded-lg p-1 text-zinc-400 hover:text-rose-600"
+              >
+                <.icon name="hero-x-mark" class="size-4" />
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
               {if(@new_merch_form[:unique_variants].value == "true",
                 do: "Photos des tirages uniques (jusqu'à 25)",
                 else: "Photos (jusqu'à 25 · la 1re est la principale)"

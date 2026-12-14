@@ -569,8 +569,61 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     {:noreply, assign_new_merch_form(socket, params)}
   end
 
+  def handle_event("cancel_merch_cover_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :merch_cover_image, ref)}
+  end
+
+  def handle_event("cancel_edit_merch_cover_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :edit_merch_cover_image, ref)}
+  end
+
   def handle_event("cancel_merch_upload", %{"ref" => ref}, socket) do
     {:noreply, cancel_upload(socket, :merch_images, ref)}
+  end
+
+  def handle_event("update_merch_cover", %{"sticker_id" => raw_id}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %Sticker{} = sticker <- Catalog.get_sticker(sticker_id) do
+      cover_files =
+        consume_uploaded_entries(socket, :edit_merch_cover_image, fn %{path: path}, entry ->
+          ext = Path.extname(entry.client_name) |> String.downcase()
+          timestamp = System.system_time(:millisecond)
+          random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+          clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+          filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+          ImageOptimizer.save_uploaded_sticker(path, filename)
+        end)
+
+      case List.first(cover_files) do
+        nil ->
+          {:noreply, put_flash(socket, :error, "Sélectionne une photo de présentation.")}
+
+        new_cover ->
+          old_cover = sticker.image_path
+
+          case Catalog.update_sticker(sticker, %{image_path: new_cover}) do
+            {:ok, _updated} ->
+              used_by_variant? =
+                Enum.any?(Sticker.loaded_variants(sticker), &(&1.image_path == old_cover))
+
+              if not used_by_variant? and old_cover != new_cover do
+                remove_uploaded_file(old_cover)
+              end
+
+              {:noreply,
+               socket
+               |> put_flash(:info, "Photo de présentation mise à jour !")
+               |> refresh_stickers()}
+
+            {:error, _} ->
+              remove_uploaded_file(new_cover)
+              {:noreply, put_flash(socket, :error, "Impossible de mettre à jour la couverture.")}
+          end
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Article introuvable.")}
+    end
   end
 
   def handle_event("cancel_variant_upload", %{"ref" => ref}, socket) do
@@ -660,6 +713,17 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   end
 
   def handle_event("save_merch", %{"new_merch" => params}, socket) do
+    cover_files =
+      consume_uploaded_entries(socket, :merch_cover_image, fn %{path: path}, entry ->
+        ext = Path.extname(entry.client_name) |> String.downcase()
+        timestamp = System.system_time(:millisecond)
+        random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+        clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+        filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+        ImageOptimizer.save_uploaded_sticker(path, filename)
+      end)
+
     uploaded_files =
       consume_uploaded_entries(socket, :merch_images, fn %{path: path}, entry ->
         ext = Path.extname(entry.client_name) |> String.downcase()
@@ -671,8 +735,17 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         ImageOptimizer.save_uploaded_sticker(path, filename)
       end)
 
-    main_image = List.first(uploaded_files)
-    extra_images = Enum.drop(uploaded_files, 1)
+    cover_image = List.first(cover_files)
+    main_image = cover_image || List.first(uploaded_files)
+
+    extra_images =
+      if cover_image do
+        uploaded_files
+      else
+        Enum.drop(uploaded_files, 1)
+      end
+
+    all_saved_files = cover_files ++ uploaded_files
 
     product_type =
       if params["product_type"] in ["art", "merch"], do: params["product_type"], else: "art"
@@ -724,7 +797,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
            |> assign_new_merch_form(%{})}
 
         {:error, _changeset} ->
-          Enum.each(uploaded_files, &remove_uploaded_file/1)
+          Enum.each(all_saved_files, &remove_uploaded_file/1)
 
           {:noreply,
            socket
@@ -733,13 +806,15 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       end
     else
       false ->
+        Enum.each(all_saved_files, &remove_uploaded_file/1)
+
         {:noreply,
          socket
          |> put_flash(:error, "Ajoute au moins une photo pour la pièce.")
          |> assign_new_merch_form(params)}
 
       {:error, reason} ->
-        Enum.each(uploaded_files, &remove_uploaded_file/1)
+        Enum.each(all_saved_files, &remove_uploaded_file/1)
 
         {:noreply,
          socket
@@ -747,7 +822,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
          |> assign_new_merch_form(params)}
 
       _ ->
-        Enum.each(uploaded_files, &remove_uploaded_file/1)
+        Enum.each(all_saved_files, &remove_uploaded_file/1)
 
         {:noreply,
          socket

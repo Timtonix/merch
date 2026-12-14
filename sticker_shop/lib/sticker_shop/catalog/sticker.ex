@@ -67,6 +67,11 @@ defmodule StickerShop.Catalog.Sticker do
 
   def has_variants?(_), do: false
 
+  def has_distinct_cover?(sticker) do
+    has_variants?(sticker) and is_binary(sticker.image_path) and
+      not Enum.any?(loaded_variants(sticker), &(&1.image_path == sticker.image_path))
+  end
+
   def available_variants_count(%{variants: variants}) when is_list(variants) do
     Enum.count(variants, fn v -> (v.stock_quantity || 0) > 0 end)
   end

@@ -209,6 +209,10 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
+  def handle_event("select_variant", %{"variant_id" => "cover"}, socket) do
+    {:noreply, assign(socket, :active_variant_id, :cover)}
+  end
+
   def handle_event("select_variant", %{"variant_id" => raw_vid}, socket) do
     case Integer.parse(to_string(raw_vid)) do
       {vid, ""} when vid > 0 ->

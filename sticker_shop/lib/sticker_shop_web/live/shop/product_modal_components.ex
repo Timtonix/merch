@@ -31,8 +31,13 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
       <% sticker = @active_sticker %>
       <% sticker_formats = Formats.for_sticker(sticker) %>
       <% has_variants? = Sticker.has_variants?(sticker) %>
+      <% viewing_cover? =
+        has_variants? and @active_variant_id == :cover and Sticker.has_distinct_cover?(sticker) %>
       <% active_variant =
-        if(has_variants?, do: active_variant_for_sticker(sticker, @active_variant_id), else: nil) %>
+        if(has_variants? and not viewing_cover?,
+          do: active_variant_for_sticker(sticker, @active_variant_id),
+          else: nil
+        ) %>
       <% cur_format =
         Formats.get_for_sticker(sticker, selected_format(@selected_formats, sticker.id)) %>
       <% cur_format_id =
@@ -286,6 +291,34 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
                 id="modal-variants-grid"
                 class="grid grid-cols-4 gap-2 sm:grid-cols-5"
               >
+                <button
+                  :if={Sticker.has_distinct_cover?(sticker)}
+                  id="modal-variant-cover-btn"
+                  type="button"
+                  phx-click="select_variant"
+                  phx-value-variant_id="cover"
+                  class={[
+                    "group relative flex flex-col overflow-hidden rounded-2xl border p-1 text-left transition",
+                    if(viewing_cover?,
+                      do:
+                        "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/70 dark:border-indigo-400 dark:bg-indigo-950/30",
+                      else:
+                        "border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900"
+                    )
+                  ]}
+                >
+                  <div class="relative aspect-square w-full overflow-hidden rounded-xl bg-zinc-50 dark:bg-zinc-800">
+                    <img
+                      src={Catalog.thumbnail_path(sticker.image_path)}
+                      onerror={"this.onerror=null;this.src='#{sticker.image_path}'"}
+                      alt="Présentation"
+                      class="h-full w-full object-contain"
+                    />
+                  </div>
+                  <span class="mt-1 truncate px-0.5 text-center text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                    Présentation
+                  </span>
+                </button>
                 <button
                   :for={variant <- sticker.variants}
                   id={"modal-variant-btn-#{variant.id}"}
@@ -773,102 +806,110 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
               true -> 99
             end %>
           <div id="modal-qty-controls" phx-hook=".TactileStepper" class="relative mt-5">
-            <%= if sold_out_modal? do %>
-              <button
-                id="modal-sold-out-btn"
-                type="button"
-                disabled
-                class="inline-flex w-full cursor-not-allowed items-center justify-center rounded-2xl bg-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-              >
-                {if active_variant != nil, do: "Exemplaire déjà vendu", else: "Article épuisé"}
-              </button>
-            <% else %>
-              <div
-                id="modal-qty-fx"
-                phx-update="ignore"
-                class="pointer-events-none absolute inset-0 overflow-visible"
-                aria-hidden="true"
-              >
-              </div>
-
-              <div class="flex items-center justify-center gap-5">
+            <%= cond do %>
+              <% viewing_cover? -> %>
+                <div
+                  id="modal-pick-variant-hint"
+                  class="rounded-2xl border border-indigo-200/80 bg-indigo-50/60 px-4 py-3 text-center text-xs font-semibold text-indigo-800 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-indigo-200"
+                >
+                  Aperçu de présentation · Sélectionne un tirage ci-dessus pour l'ajouter au panier.
+                </div>
+              <% sold_out_modal? -> %>
                 <button
-                  id={"sticker-dec-#{sticker.id}"}
-                  data-tactile="dec"
+                  id="modal-sold-out-btn"
                   type="button"
-                  phx-click="dec"
-                  phx-value-id={sticker.id}
-                  phx-value-format={cur_format_id}
-                  disabled={cur_qty == 0}
-                  aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
-                  class="relative flex size-11 items-center justify-center overflow-visible rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition-transform duration-150 hover:scale-105 hover:border-zinc-400 hover:bg-zinc-50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  disabled
+                  class="inline-flex w-full cursor-not-allowed items-center justify-center rounded-2xl bg-zinc-200 px-4 py-3 text-sm font-semibold text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
                 >
-                  <.icon name="hero-minus" class="size-4" />
+                  {if active_variant != nil, do: "Exemplaire déjà vendu", else: "Article épuisé"}
                 </button>
-
-                <span
-                  id={"sticker-qty-#{sticker.id}"}
-                  data-tactile-qty
-                  class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+              <% true -> %>
+                <div
+                  id="modal-qty-fx"
+                  phx-update="ignore"
+                  class="pointer-events-none absolute inset-0 overflow-visible"
+                  aria-hidden="true"
                 >
-                  {cur_qty}
-                </span>
+                </div>
 
-                <button
-                  id={"sticker-inc-#{sticker.id}"}
-                  data-tactile="inc"
-                  type="button"
-                  phx-click="inc"
-                  phx-value-id={sticker.id}
-                  phx-value-format={cur_format_id}
-                  disabled={cur_qty >= max_modal_qty}
-                  aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
-                  class="relative flex size-11 items-center justify-center overflow-visible rounded-full bg-zinc-900 text-white shadow-sm transition-transform duration-150 hover:scale-105 hover:bg-zinc-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-                >
-                  <.icon name="hero-plus" class="size-4" />
-                </button>
-              </div>
-
-              <div class="mt-5 space-y-2">
-                <%= if cur_qty == 0 do %>
+                <div class="flex items-center justify-center gap-5">
                   <button
-                    id="modal-quick-add-btn"
+                    id={"sticker-dec-#{sticker.id}"}
+                    data-tactile="dec"
+                    type="button"
+                    phx-click="dec"
+                    phx-value-id={sticker.id}
+                    phx-value-format={cur_format_id}
+                    disabled={cur_qty == 0}
+                    aria-label={"Retirer un #{sticker.name} en format #{cur_format.label}"}
+                    class="relative flex size-11 items-center justify-center overflow-visible rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-2xs transition-transform duration-150 hover:scale-105 hover:border-zinc-400 hover:bg-zinc-50 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
+                    <.icon name="hero-minus" class="size-4" />
+                  </button>
+
+                  <span
+                    id={"sticker-qty-#{sticker.id}"}
+                    data-tactile-qty
+                    class="min-w-10 text-center text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-50"
+                  >
+                    {cur_qty}
+                  </span>
+
+                  <button
+                    id={"sticker-inc-#{sticker.id}"}
                     data-tactile="inc"
                     type="button"
                     phx-click="inc"
                     phx-value-id={sticker.id}
                     phx-value-format={cur_format_id}
-                    class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.97] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                    disabled={cur_qty >= max_modal_qty}
+                    aria-label={"Ajouter un #{sticker.name} en format #{cur_format.label}"}
+                    class="relative flex size-11 items-center justify-center overflow-visible rounded-full bg-zinc-900 text-white shadow-sm transition-transform duration-150 hover:scale-105 hover:bg-zinc-700 active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
                   >
                     <.icon name="hero-plus" class="size-4" />
-                    <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
                   </button>
-                <% else %>
-                  <p
-                    id="modal-line-subtotal"
-                    class="text-center text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
-                  >
-                    ×{cur_qty} · {Catalog.format_price_cents(cur_qty * cur_price)} pour cette taille
-                  </p>
-                  <button
-                    id="modal-continue-btn"
-                    type="button"
-                    phx-click="close_sticker_modal"
-                    class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  >
-                    Continuer mes achats
-                  </button>
-                  <button
-                    id="modal-view-cart-btn"
-                    type="button"
-                    phx-click="open_cart_drawer"
-                    class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 lg:hidden"
-                  >
-                    <.icon name="hero-shopping-bag" class="size-4" />
-                    <span>Voir le panier</span>
-                  </button>
-                <% end %>
-              </div>
+                </div>
+
+                <div class="mt-5 space-y-2">
+                  <%= if cur_qty == 0 do %>
+                    <button
+                      id="modal-quick-add-btn"
+                      data-tactile="inc"
+                      type="button"
+                      phx-click="inc"
+                      phx-value-id={sticker.id}
+                      phx-value-format={cur_format_id}
+                      class="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.97] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                    >
+                      <.icon name="hero-plus" class="size-4" />
+                      <span>Ajouter au panier ({Catalog.format_price_cents(cur_price)})</span>
+                    </button>
+                  <% else %>
+                    <p
+                      id="modal-line-subtotal"
+                      class="text-center text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300"
+                    >
+                      ×{cur_qty} · {Catalog.format_price_cents(cur_qty * cur_price)} pour cette taille
+                    </p>
+                    <button
+                      id="modal-continue-btn"
+                      type="button"
+                      phx-click="close_sticker_modal"
+                      class="inline-flex w-full items-center justify-center rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-700 active:scale-[0.98] dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                    >
+                      Continuer mes achats
+                    </button>
+                    <button
+                      id="modal-view-cart-btn"
+                      type="button"
+                      phx-click="open_cart_drawer"
+                      class="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.98] dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 lg:hidden"
+                    >
+                      <.icon name="hero-shopping-bag" class="size-4" />
+                      <span>Voir le panier</span>
+                    </button>
+                  <% end %>
+                </div>
             <% end %>
           </div>
 

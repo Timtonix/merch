@@ -1079,4 +1079,35 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert item.variant_label == "Tirage #2"
     assert Catalog.get_variant!(v2.id).stock_quantity == 0
   end
+
+  test "displays non-purchasable Presentation cover tile when cover differs from variants", %{
+    conn: conn
+  } do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Couverture",
+        product_type: "art",
+        unit_price_cents: 1500,
+        unique_variants: true,
+        image_path: "/images/hero_logo.png",
+        width_mm: 200,
+        height_mm: 200,
+        single_size_only: true
+      })
+
+    {:ok, [v1]} = Catalog.create_variants_for_sticker(lino, ["/images/stickers/phoenix.svg"])
+
+    {:ok, view, _html} = live(conn, ~p"/galerie")
+    view |> element("#merch-tile-#{lino.id}") |> render_click()
+
+    assert has_element?(view, "#modal-variant-cover-btn", "Présentation")
+    assert has_element?(view, "#modal-quick-add-btn")
+
+    view |> element("#modal-variant-cover-btn") |> render_click()
+    assert has_element?(view, "#modal-pick-variant-hint")
+    refute has_element?(view, "#modal-quick-add-btn")
+
+    view |> element("#modal-variant-btn-#{v1.id}") |> render_click()
+    assert has_element?(view, "#modal-quick-add-btn")
+  end
 end
