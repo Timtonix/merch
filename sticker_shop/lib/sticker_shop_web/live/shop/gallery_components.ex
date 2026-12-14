@@ -267,55 +267,58 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
               )
             ]}
           >
-            <div class="vinyl-studio-bg relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden p-4">
-              <div class="absolute left-2.5 top-2.5 z-10 flex flex-wrap gap-1">
+            <div class="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden bg-zinc-100 dark:bg-zinc-950">
+              <div class="pointer-events-none absolute inset-x-0 top-0 z-[5] h-20 bg-gradient-to-b from-black/35 via-black/10 to-transparent" />
+              <div class="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-12 bg-gradient-to-t from-black/20 to-transparent" />
+
+              <div class="absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
                 <span class={[
-                  "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-2xs",
+                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md",
                   if(item.product_type == "art",
-                    do: "bg-indigo-600/95",
-                    else: "bg-zinc-800/90"
+                    do: "bg-indigo-600/90",
+                    else: "bg-zinc-900/85"
                   )
                 ]}>
                   {Sticker.product_type_label(item.product_type)}
                 </span>
                 <span
                   :if={item.preorder}
-                  class="inline-flex items-center rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-2xs"
+                  class="inline-flex items-center rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md"
                 >
                   Prévente
                 </span>
                 <span
                   :if={Map.get(item, :pay_what_you_want, false)}
-                  class="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-2xs"
+                  class="inline-flex items-center rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md"
                 >
                   Prix libre
                 </span>
               </div>
 
-              <div class="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1">
+              <div class="absolute right-3 top-3 z-10 flex flex-col items-end gap-1">
                 <span
                   :if={item_qty > 0}
-                  class="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs"
+                  class="inline-flex items-center rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-sm backdrop-blur-md"
                 >
                   ×{item_qty}
                 </span>
                 <%= cond do %>
                   <% sold_out? -> %>
-                    <span class="inline-flex items-center rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white shadow-xs">
+                    <span class="inline-flex items-center rounded-full bg-rose-600/95 px-2.5 py-0.5 text-[10px] font-bold uppercase text-white shadow-sm backdrop-blur-md">
                       Épuisé
                     </span>
                   <% Sticker.has_variants?(item) -> %>
                     <% avail = Sticker.available_variants_count(item) %>
                     <% total = Sticker.total_variants_count(item) %>
-                    <span class="inline-flex items-center rounded-full bg-zinc-900/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs dark:bg-white dark:text-zinc-900">
+                    <span class="inline-flex items-center rounded-full bg-zinc-900/85 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-sm backdrop-blur-md dark:bg-white/90 dark:text-zinc-900">
                       {avail}/{total} dispos
                     </span>
                   <% is_integer(item.stock_quantity) and item.stock_quantity == 1 -> %>
-                    <span class="inline-flex items-center rounded-full bg-zinc-900/90 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs dark:bg-white dark:text-zinc-900">
+                    <span class="inline-flex items-center rounded-full bg-zinc-900/85 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm backdrop-blur-md dark:bg-white/90 dark:text-zinc-900">
                       Pièce unique
                     </span>
                   <% is_integer(item.stock_quantity) -> %>
-                    <span class="inline-flex items-center rounded-full bg-zinc-900/85 px-2 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-900">
+                    <span class="inline-flex items-center rounded-full bg-zinc-900/80 px-2.5 py-0.5 text-[10px] font-bold tabular-nums text-white shadow-sm backdrop-blur-md dark:bg-zinc-100/90 dark:text-zinc-900">
                       Stock : {item.stock_quantity}
                     </span>
                   <% true -> %>
@@ -323,13 +326,12 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
               </div>
 
               <img
-                src={Catalog.thumbnail_path(item.image_path)}
-                onerror={"this.onerror=null;this.src='#{item.image_path}'"}
+                src={item.image_path}
                 alt={item.name}
                 loading="lazy"
                 decoding="async"
                 class={[
-                  "max-h-full max-w-full object-contain drop-shadow-md transition-transform duration-200 group-hover:scale-105",
+                  "h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]",
                   sold_out? && "opacity-60 grayscale"
                 ]}
               />

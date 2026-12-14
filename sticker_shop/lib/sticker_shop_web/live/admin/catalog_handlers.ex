@@ -592,7 +592,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
           clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
           filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
 
-          ImageOptimizer.save_uploaded_sticker(path, filename)
+          ImageOptimizer.save_uploaded_merch_image(path, filename)
         end)
 
       case List.first(cover_files) do
@@ -641,7 +641,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
           clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
           filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
 
-          ImageOptimizer.save_uploaded_sticker(path, filename)
+          ImageOptimizer.save_uploaded_merch_image(path, filename)
         end)
 
       if uploaded_files == [] do
@@ -721,7 +721,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
         filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
 
-        ImageOptimizer.save_uploaded_sticker(path, filename)
+        ImageOptimizer.save_uploaded_merch_image(path, filename)
       end)
 
     uploaded_files =
@@ -732,7 +732,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
         filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
 
-        ImageOptimizer.save_uploaded_sticker(path, filename)
+        ImageOptimizer.save_uploaded_merch_image(path, filename)
       end)
 
     cover_image = List.first(cover_files)

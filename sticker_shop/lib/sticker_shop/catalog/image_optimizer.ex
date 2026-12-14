@@ -9,8 +9,12 @@ defmodule StickerShop.Catalog.ImageOptimizer do
 
   # 1200 px correspond à 508 DPI pour un sticker standard 6×6 cm, et >300 DPI pour du 10×10 cm.
   @max_dimension_px 1200
+  # 1800 px pour les photos éditoriales Galerie & Merch (affiches, linogravures, couvertures).
+  @merch_max_dimension_px 1800
   # 360 px couvre un affichage Retina 2x impeccable dans les cartes de la galerie (max-h-32 = 128px CSS).
   @thumbnail_dimension_px 360
+  # 640 px pour les miniatures Galerie & Merch plus grandes.
+  @merch_thumbnail_dimension_px 640
 
   @doc """
   Retourne le nom du fichier miniature WebP correspondant à un nom de fichier d'image.
@@ -173,11 +177,28 @@ defmodule StickerShop.Catalog.ImageOptimizer do
   et synchronise les fichiers vers tous les dossiers physiques de stockage.
   """
   def save_uploaded_sticker(temp_source_path, filename) do
+    save_uploaded_with_opts(temp_source_path, filename, [])
+  end
+
+  @doc """
+  Sauvegarde une photo Galerie & Merch (couverture, tirage lino, affiche) en haute
+  définition (jusqu'à 1800 px, qualité 92) avec miniature 640 px.
+  """
+  def save_uploaded_merch_image(temp_source_path, filename) do
+    save_uploaded_with_opts(temp_source_path, filename,
+      max_dimension: @merch_max_dimension_px,
+      quality: 92,
+      thumb_max_dimension: @merch_thumbnail_dimension_px,
+      thumb_quality: 88
+    )
+  end
+
+  defp save_uploaded_with_opts(temp_source_path, filename, opts) do
     dirs = storage_dirs()
     primary_dir = hd(dirs)
     primary_target = Path.join(primary_dir, filename)
 
-    optimize(temp_source_path, primary_target)
+    optimize(temp_source_path, primary_target, opts)
 
     thumb_name = thumbnail_filename(filename)
     primary_thumb = Path.join(primary_dir, thumb_name)
@@ -219,6 +240,7 @@ defmodule StickerShop.Catalog.ImageOptimizer do
   def generate_thumbnail(source_path, thumb_path, opts \\ []) do
     ext = Path.extname(source_path) |> String.downcase()
     thumb_dim = Keyword.get(opts, :max_dimension, @thumbnail_dimension_px)
+    thumb_quality = Keyword.get(opts, :quality, 82)
 
     if ext in ~w(.png .jpg .jpeg .webp) do
       case Image.open(source_path) do
@@ -236,7 +258,7 @@ defmodule StickerShop.Catalog.ImageOptimizer do
               img
             end
 
-          case Image.write(thumb_img, thumb_path, quality: 82, strip_metadata: true) do
+          case Image.write(thumb_img, thumb_path, quality: thumb_quality, strip_metadata: true) do
             {:ok, _} ->
               {:ok, thumb_path}
 
@@ -267,6 +289,9 @@ defmodule StickerShop.Catalog.ImageOptimizer do
   def optimize(source_path, target_path, opts \\ []) do
     ext = Path.extname(target_path) |> String.downcase()
     max_dim = Keyword.get(opts, :max_dimension, @max_dimension_px)
+    quality = Keyword.get(opts, :quality, 90)
+    thumb_dim = Keyword.get(opts, :thumb_max_dimension, @thumbnail_dimension_px)
+    thumb_quality = Keyword.get(opts, :thumb_quality, 82)
 
     result =
       case ext do
@@ -293,8 +318,8 @@ defmodule StickerShop.Catalog.ImageOptimizer do
               write_opts =
                 case ext do
                   ".png" -> [compression: 9, strip_metadata: true]
-                  ext when ext in ~w(.jpg .jpeg) -> [quality: 90, strip_metadata: true]
-                  ".webp" -> [quality: 90, strip_metadata: true]
+                  ext when ext in ~w(.jpg .jpeg) -> [quality: quality, strip_metadata: true]
+                  ".webp" -> [quality: quality, strip_metadata: true]
                 end
 
               case Image.write(img_to_write, target_path, write_opts) do
@@ -325,7 +350,12 @@ defmodule StickerShop.Catalog.ImageOptimizer do
     if ext in ~w(.png .jpg .jpeg .webp) and Keyword.get(opts, :generate_thumbnail, true) do
       target_dir = Path.dirname(target_path)
       thumb_path = Path.join(target_dir, thumbnail_filename(target_path))
-      _ = generate_thumbnail(target_path, thumb_path)
+
+      _ =
+        generate_thumbnail(target_path, thumb_path,
+          max_dimension: thumb_dim,
+          quality: thumb_quality
+        )
     end
 
     result
@@ -375,12 +405,29 @@ defmodule StickerShop.Catalog.ImageOptimizer do
             _ = File.cp(source_file, primary_file)
           end
 
-          # 1. Optimisation de l'image originale si elle est lourde (> 250 Ko)
+          is_merch_file? = String.starts_with?(filename, "merch_")
+          size_threshold = if is_merch_file?, do: 800_000, else: 250_000
+
+          opt_opts =
+            if is_merch_file? do
+              [max_dimension: @merch_max_dimension_px, quality: 92, generate_thumbnail: false]
+            else
+              [generate_thumbnail: false]
+            end
+
+          thumb_opts =
+            if is_merch_file? do
+              [max_dimension: @merch_thumbnail_dimension_px, quality: 88]
+            else
+              []
+            end
+
+          # 1. Optimisation de l'image originale si elle est lourde
           acc =
-            if valid_file?(primary_file) and File.stat!(primary_file).size > 250_000 do
+            if valid_file?(primary_file) and File.stat!(primary_file).size > size_threshold do
               temp_target = Path.join(System.tmp_dir!(), "opt_#{filename}")
 
-              case optimize(primary_file, temp_target, generate_thumbnail: false) do
+              case optimize(primary_file, temp_target, opt_opts) do
                 {:ok, ^temp_target} ->
                   case File.cp(temp_target, primary_file) do
                     :ok ->
@@ -416,7 +463,7 @@ defmodule StickerShop.Catalog.ImageOptimizer do
 
           acc =
             if not valid_file?(primary_thumb) do
-              case generate_thumbnail(primary_file, primary_thumb) do
+              case generate_thumbnail(primary_file, primary_thumb, thumb_opts) do
                 {:ok, ^primary_thumb} ->
                   for extra_dir <- tl(dirs) do
                     _ = File.cp(primary_thumb, Path.join(extra_dir, thumb_name))

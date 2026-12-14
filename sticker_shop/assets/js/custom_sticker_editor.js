@@ -216,8 +216,8 @@ export const CustomStickerEditor = {
     return renderSvg.call(this);
   },
 
-  appendCurvedText(opts) {
-    return appendCurvedText.call(this, opts);
+  appendCurvedText(...args) {
+    return appendCurvedText.apply(this, args);
   },
 
   syncUi() {

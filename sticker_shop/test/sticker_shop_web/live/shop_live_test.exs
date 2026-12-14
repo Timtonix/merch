@@ -1098,6 +1098,7 @@ defmodule StickerShopWeb.ShopLiveTest do
     {:ok, [v1]} = Catalog.create_variants_for_sticker(lino, ["/images/stickers/phoenix.svg"])
 
     {:ok, view, _html} = live(conn, ~p"/galerie")
+    assert has_element?(view, ~s(#merch-tile-#{lino.id} img[src="/images/hero_logo.png"]))
     view |> element("#merch-tile-#{lino.id}") |> render_click()
 
     assert has_element?(view, "#modal-variant-cover-btn", "Présentation")

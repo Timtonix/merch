@@ -301,13 +301,13 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                   )
                 ]}
               >
-                <div class="vinyl-studio-bg relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden p-3">
-                  <span class="absolute left-1.5 top-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                <div class="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden bg-zinc-100 dark:bg-zinc-950">
+                  <span class="absolute left-1.5 top-1.5 z-10 rounded-full bg-indigo-600/90 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white backdrop-blur-sm">
                     {Sticker.product_type_label(item.product_type)}
                   </span>
                   <span
                     :if={item.preorder}
-                    class="absolute right-1.5 top-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white"
+                    class="absolute right-1.5 top-1.5 z-10 rounded-full bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white backdrop-blur-sm"
                   >
                     Prévente
                   </span>
@@ -316,25 +316,24 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                       <% avail = Sticker.available_variants_count(item) %>
                       <% total = Sticker.total_variants_count(item) %>
                       <span class={[
-                        "absolute bottom-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white",
-                        if(avail == 0, do: "bg-rose-600", else: "bg-zinc-900/85")
+                        "absolute bottom-1.5 right-1.5 z-10 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white backdrop-blur-sm",
+                        if(avail == 0, do: "bg-rose-600/95", else: "bg-zinc-900/85")
                       ]}>
                         {avail}/{total} tirages
                       </span>
                     <% is_integer(item.stock_quantity) -> %>
                       <span class={[
-                        "absolute bottom-1.5 right-1.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white",
-                        if(item.stock_quantity <= 0, do: "bg-rose-600", else: "bg-zinc-900/85")
+                        "absolute bottom-1.5 right-1.5 z-10 rounded-full px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-white backdrop-blur-sm",
+                        if(item.stock_quantity <= 0, do: "bg-rose-600/95", else: "bg-zinc-900/85")
                       ]}>
                         Stock: {item.stock_quantity}
                       </span>
                     <% true -> %>
                   <% end %>
                   <img
-                    src={Catalog.thumbnail_path(item.image_path)}
-                    onerror={"this.onerror=null;this.src='#{item.image_path}'"}
+                    src={item.image_path}
                     alt={item.name}
-                    class="max-h-full max-w-full object-contain drop-shadow-sm"
+                    class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 </div>
                 <div class="p-2.5">

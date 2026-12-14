@@ -184,15 +184,15 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
             <% end %>
 
             <div class={[
-              "vinyl-studio-bg flex w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-100 p-3 dark:border-zinc-800",
-              if(is_merch?, do: "h-64 sm:h-72", else: "mx-11 h-52 sm:h-56")
+              "vinyl-studio-bg flex w-full items-center justify-center overflow-hidden rounded-2xl border border-zinc-100 dark:border-zinc-800",
+              if(is_merch?, do: "h-72 p-2 sm:h-[26rem] sm:p-3", else: "mx-11 h-52 p-3 sm:h-56")
             ]}>
               <%= if is_merch? do %>
                 <img
                   id="preview-hd-image"
                   src={active_image_src}
                   alt={sticker.name}
-                  class="max-h-60 max-w-full object-contain drop-shadow-md sm:max-h-64"
+                  class="max-h-[17rem] max-w-full rounded-xl object-contain shadow-md sm:max-h-[24.5rem]"
                 />
               <% else %>
                 <%= case @preview_scale_mode do %>
@@ -312,7 +312,7 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
                       src={Catalog.thumbnail_path(sticker.image_path)}
                       onerror={"this.onerror=null;this.src='#{sticker.image_path}'"}
                       alt="Présentation"
-                      class="h-full w-full object-contain"
+                      class="h-full w-full object-cover"
                     />
                   </div>
                   <span class="mt-1 truncate px-0.5 text-center text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
@@ -342,7 +342,7 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
                       onerror={"this.onerror=null;this.src='#{variant.image_path}'"}
                       alt={variant.label}
                       class={[
-                        "h-full w-full object-contain",
+                        "h-full w-full object-cover",
                         ProductVariant.sold_out?(variant) && "grayscale"
                       ]}
                     />
