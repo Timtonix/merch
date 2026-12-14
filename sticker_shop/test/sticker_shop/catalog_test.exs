@@ -215,6 +215,37 @@ defmodule StickerShop.CatalogTest do
 
       assert errors_on(changeset).width_mm != []
     end
+
+    test "supports art and merch items without A4 bounds, separated from sticker listings" do
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Chat Noir A3",
+          product_type: "art",
+          unit_price_cents: 1800,
+          unit_cost_cents: 350,
+          stock_quantity: 10,
+          preorder: true,
+          preorder_note: "Tirage prévu fin janvier",
+          dimensions_label: "A3 · 30×42 cm",
+          technique: "Linogravure sur papier 250g",
+          edition_label: "Numéroté /10",
+          description: "Impression manuelle à la presse.",
+          image_path: "/images/insantifa.png",
+          extra_images: ["/images/hero_logo.png"],
+          width_mm: 300,
+          height_mm: 420
+        })
+
+      assert Sticker.merch_item?(lino)
+      assert lino.single_size_only == true
+      assert Sticker.all_images(lino) == ["/images/insantifa.png", "/images/hero_logo.png"]
+
+      # Ne pollue pas la boutique stickers, mais apparaît dans list_merch_items
+      refute Enum.any?(Catalog.list_stickers(), &(&1.id == lino.id))
+      refute Enum.any?(Catalog.list_active_stickers(), &(&1.id == lino.id))
+      assert Enum.any?(Catalog.list_merch_items(), &(&1.id == lino.id))
+      assert Enum.any?(Catalog.list_active_merch_items(product_type: "art"), &(&1.id == lino.id))
+    end
   end
 
   describe "formats" do

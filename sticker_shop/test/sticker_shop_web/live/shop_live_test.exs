@@ -899,4 +899,57 @@ defmodule StickerShopWeb.ShopLiveTest do
 
     assert has_element?(shop_view, "#sticker-price-#{phoenix.id}", "0,20 €")
   end
+
+  test "navigates to /galerie, filters art/preorder items, switches photos and enforces stock limit in unified cart",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Linogravure Chat",
+        product_type: "art",
+        unit_price_cents: 1200,
+        stock_quantity: 2,
+        preorder: true,
+        preorder_note: "Remise mi-janvier",
+        technique: "Lino sur papier 250g",
+        dimensions_label: "A4",
+        edition_label: "Série /10",
+        description: "Gravure faite main.",
+        image_path: "/images/insantifa.png",
+        extra_images: ["/images/hero_logo.png"]
+      })
+
+    {:ok, landing_view, _html} = live(conn, ~p"/")
+    assert has_element?(landing_view, "#landing-gallery-cta")
+    assert has_element?(landing_view, "#nav-gallery-link")
+    assert has_element?(landing_view, "#mobile-nav-gallery-link")
+
+    # Vérifie d'abord la navigation /boutique -> ajout sticker -> puis /galerie (panier unifié)
+    landing_view |> element("#landing-shop-cta") |> render_click()
+    assert_patch(landing_view, ~p"/boutique")
+    landing_view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    landing_view |> element("#modal-quick-add-btn") |> render_click()
+    landing_view |> element("#close-sticker-modal-btn") |> render_click()
+    assert has_element?(landing_view, "#cart-count", "1")
+
+    # Passe sur /galerie via live_redirect depuis la navbar
+    assert {:error, {:live_redirect, %{to: "/galerie"}}} =
+             landing_view |> element("#nav-gallery-link") |> render_click()
+
+    {:ok, gallery_view, _html} = live(conn, ~p"/galerie")
+    assert has_element?(gallery_view, "#merch-tile-#{lino.id}")
+    gallery_view |> element("#gallery-filter-preorder") |> render_click()
+    assert has_element?(gallery_view, "#merch-tile-#{lino.id}")
+
+    # Ouvre la fiche produit riche avec multi-photos
+    gallery_view |> element("#merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(gallery_view, "#merch-modal-details")
+    assert has_element?(gallery_view, "#modal-photo-thumb-1")
+    gallery_view |> element("#modal-photo-thumb-1") |> render_click()
+
+    # Ajoute 2 exemplaires (plafonné au stock = 2)
+    gallery_view |> element("#modal-quick-add-btn") |> render_click()
+    gallery_view |> element("#sticker-inc-#{lino.id}") |> render_click()
+    assert has_element?(gallery_view, "#sticker-qty-#{lino.id}", "2")
+    assert has_element?(gallery_view, "#cart-count", "2")
+  end
 end

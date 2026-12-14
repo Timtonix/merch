@@ -391,5 +391,55 @@ defmodule StickerShop.OrdersTest do
       assert Orders.estimated_order_cost_cents(o_cancelled) == 0
       assert Orders.estimated_order_cost_cents(o_pending) > 0
     end
+
+    test "handles limited stock, out-of-stock rejection, restock on cancel, SheetPacker exclusion and merch costs",
+         %{sticker: sticker} do
+      alias StickerShop.Printing.SheetPacker
+
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Affiche Lino Limitée",
+          product_type: "art",
+          unit_price_cents: 1500,
+          unit_cost_cents: 300,
+          stock_quantity: 2,
+          preorder: true,
+          dimensions_label: "A4 · 21×29,7 cm",
+          image_path: "/images/insantifa.png"
+        })
+
+      # Commande mixte : 2 stickers + 2 linos (épuise le stock)
+      {:ok, order} =
+        Orders.create_order(
+          %{customer_name: "Nora", customer_email: "nora@example.com"},
+          [
+            %{sticker_id: sticker.id, quantity: 2},
+            %{sticker_id: lino.id, quantity: 2}
+          ]
+        )
+
+      assert order.total_cents == 2 * 200 + 2 * 1500
+      assert Catalog.get_sticker!(lino.id).stock_quantity == 0
+
+      # SheetPacker ne met QUE les 2 stickers sur les planches A4
+      packed = SheetPacker.pack_orders([order])
+      assert packed.total_items == 2
+
+      # Une nouvelle commande de lino doit échouer proprement
+      assert {:error, {:out_of_stock, "Affiche Lino Limitée"}} =
+               Orders.create_order(
+                 %{customer_name: "Paul", customer_email: "paul@example.com"},
+                 [%{sticker_id: lino.id, quantity: 1}]
+               )
+
+      # Coûts incluent 1 feuille A4 (140c) + 2 × 300c de coût matière lino = 740c
+      summary = Orders.cost_summary([order])
+      assert summary.merch_cost_cents == 600
+      assert summary.total_cost_cents == 740
+
+      # Annulation recrédite le stock automatiquement
+      {:ok, _cancelled} = Orders.update_order_status(order, :cancelled)
+      assert Catalog.get_sticker!(lino.id).stock_quantity == 2
+    end
   end
 end

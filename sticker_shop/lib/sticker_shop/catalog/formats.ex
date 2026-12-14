@@ -125,11 +125,33 @@ defmodule StickerShop.Catalog.Formats do
   ses dimensions de base (`width_mm`, `height_mm`) et de l'option `single_size_only`.
   """
   def for_sticker(sticker) when is_map(sticker) do
+    product_type = Map.get(sticker, :product_type) || "sticker"
     bw = Map.get(sticker, :width_mm) || 60
     bh = Map.get(sticker, :height_mm) || 60
     single_size? = Map.get(sticker, :single_size_only) || false
 
     cond do
+      product_type != "sticker" ->
+        label = if product_type == "art", do: "Pièce", else: "Article"
+
+        dims =
+          case Map.get(sticker, :dimensions_label) do
+            d when is_binary(d) and d != "" -> d
+            _ -> "Édition atelier"
+          end
+
+        [
+          %{
+            id: @default_format_id,
+            label: label,
+            short_label: label,
+            dimensions_label: dims,
+            width_mm: bw,
+            height_mm: bh,
+            fixed_price_cents: nil
+          }
+        ]
+
       single_size? ->
         [
           %{
@@ -281,7 +303,8 @@ defmodule StickerShop.Catalog.Formats do
   format par défaut / unique s'il n'est plus proposé).
   """
   def get_for_sticker(sticker, format_id) when is_map(sticker) do
-    single_size? = Map.get(sticker, :single_size_only) || false
+    product_type = Map.get(sticker, :product_type) || "sticker"
+    single_size? = (Map.get(sticker, :single_size_only) || false) or product_type != "sticker"
 
     case {single_size?, parse_custom_format_id(format_id)} do
       {false, {:ok, mm}} ->
@@ -321,7 +344,8 @@ defmodule StickerShop.Catalog.Formats do
   """
   def price_for_sticker(sticker, format_id) when is_map(sticker) do
     base = Map.get(sticker, :unit_price_cents) || 20
-    single_size? = Map.get(sticker, :single_size_only) || false
+    product_type = Map.get(sticker, :product_type) || "sticker"
+    single_size? = (Map.get(sticker, :single_size_only) || false) or product_type != "sticker"
 
     if not single_size? and custom_format_id?(format_id) do
       fmt = get_for_sticker(sticker, format_id)

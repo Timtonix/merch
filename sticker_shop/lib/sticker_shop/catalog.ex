@@ -12,7 +12,7 @@ defmodule StickerShop.Catalog do
   def list_stickers do
     Repo.all(
       from s in Sticker,
-        where: s.custom == false,
+        where: s.custom == false and s.product_type == "sticker",
         order_by: [desc: s.inserted_at, desc: s.id]
     )
   end
@@ -20,7 +20,7 @@ defmodule StickerShop.Catalog do
   def list_active_stickers(opts \\ []) do
     base =
       from s in Sticker,
-        where: s.active == true and s.custom == false,
+        where: s.active == true and s.custom == false and s.product_type == "sticker",
         order_by: [desc: s.inserted_at, desc: s.id]
 
     Enum.reduce(opts, base, fn
@@ -31,6 +31,38 @@ defmodule StickerShop.Catalog do
         query
     end)
     |> Repo.all()
+  end
+
+  def list_merch_items do
+    Repo.all(
+      from s in Sticker,
+        where: s.custom == false and s.product_type in ["art", "merch"],
+        order_by: [desc: s.inserted_at, desc: s.id]
+    )
+  end
+
+  def list_active_merch_items(opts \\ []) do
+    base =
+      from s in Sticker,
+        where: s.active == true and s.custom == false and s.product_type in ["art", "merch"],
+        order_by: [desc: s.inserted_at, desc: s.id]
+
+    Enum.reduce(opts, base, fn
+      {:product_type, type}, query when type in ["art", "merch"] ->
+        from s in query, where: s.product_type == ^type
+
+      _, query ->
+        query
+    end)
+    |> Repo.all()
+  end
+
+  def list_all_active_products do
+    Repo.all(
+      from s in Sticker,
+        where: s.active == true and s.custom == false,
+        order_by: [desc: s.inserted_at, desc: s.id]
+    )
   end
 
   def get_sticker!(id), do: Repo.get!(Sticker, id)

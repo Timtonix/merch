@@ -689,4 +689,58 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert has_element?(view, "#summary-pending-cost", "1,40 €")
     assert has_element?(view, "#summary-net-profit", "22,60 €")
   end
+
+  test "creates and edits art/merch pieces with stock and preorder in Galerie & Merch admin tab",
+       %{
+         conn: conn
+       } do
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    view |> element("#tab-merch-btn") |> render_click()
+    assert has_element?(view, "#new-merch-form")
+
+    images =
+      file_input(view, "#new-merch-form", :merch_images, [
+        %{name: "lino1.png", content: @valid_png_binary, type: "image/png"},
+        %{name: "lino2.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    render_upload(images, "lino1.png")
+    render_upload(images, "lino2.png")
+
+    view
+    |> form("#new-merch-form",
+      new_merch: %{
+        "name" => "Affiche A3 Test",
+        "product_type" => "art",
+        "price_euros" => "15.00",
+        "unit_cost_euros" => "3.00",
+        "stock_quantity" => "5",
+        "preorder" => "true",
+        "preorder_note" => "Envoi ou remise fin du mois",
+        "dimensions_label" => "A3",
+        "technique" => "Sérigraphie",
+        "edition_label" => "Série /5",
+        "description" => "Super affiche"
+      }
+    )
+    |> render_submit()
+
+    assert [created] = Catalog.list_merch_items() |> Enum.filter(&(&1.name == "Affiche A3 Test"))
+    assert created.stock_quantity == 5
+    assert created.unit_cost_cents == 300
+    assert created.preorder == true
+    assert length(created.extra_images) == 1
+    assert has_element?(view, "#admin-merch-tile-#{created.id}")
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(created.image_path)
+
+      Enum.each(
+        created.extra_images,
+        &StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker/1
+      )
+    end)
+  end
 end

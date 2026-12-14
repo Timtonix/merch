@@ -106,6 +106,9 @@ defmodule StickerShop.Orders do
     |> Multi.run(:validated_items, fn _repo, _changes ->
       build_order_items(items)
     end)
+    |> Multi.run(:reserve_stock, fn repo, %{validated_items: validated_items} ->
+      reserve_items_stock(repo, validated_items)
+    end)
     |> Multi.insert(:order, fn %{validated_items: validated_items} ->
       raw_promo_code = Map.get(attrs, :promo_code) || Map.get(attrs, "promo_code")
 
@@ -156,6 +159,9 @@ defmodule StickerShop.Orders do
 
       {:error, :validated_items, reason, _} ->
         {:error, reason}
+
+      {:error, :reserve_stock, reason, _} ->
+        {:error, reason}
     end
   end
 
@@ -167,6 +173,10 @@ defmodule StickerShop.Orders do
          |> Repo.update() do
       {:ok, updated} ->
         updated = Repo.preload(updated, order_items: :sticker)
+
+        if status == :cancelled and previous_status != :cancelled do
+          restore_order_stock(updated)
+        end
 
         if status == :printed and previous_status != :printed do
           OrderNotifier.deliver_order_printed(updated)
@@ -243,7 +253,22 @@ defmodule StickerShop.Orders do
 
     pending_cost_cents = pending_pages * unit_cost_cents
     printed_cost_cents = printed_pages * unit_cost_cents
-    total_cost_cents = total_pages * unit_cost_cents
+
+    merch_cost_cents =
+      Enum.reduce(non_cancelled, 0, fn order, acc ->
+        order_merch =
+          Enum.reduce(order.order_items || [], 0, fn item, item_acc ->
+            if item.sticker && Sticker.merch_item?(item.sticker) do
+              item_acc + item.quantity * (item.sticker.unit_cost_cents || 0)
+            else
+              item_acc
+            end
+          end)
+
+        acc + order_merch
+      end)
+
+    total_cost_cents = pending_cost_cents + printed_cost_cents + merch_cost_cents
 
     revenue_cents = Enum.reduce(non_cancelled, 0, &(&1.total_cents + &2))
 
@@ -264,6 +289,7 @@ defmodule StickerShop.Orders do
       pending_cost_cents: pending_cost_cents,
       printed_pages: printed_pages,
       printed_cost_cents: printed_cost_cents,
+      merch_cost_cents: merch_cost_cents,
       total_pages: total_pages,
       total_cost_cents: total_cost_cents,
       revenue_cents: revenue_cents,
@@ -285,26 +311,68 @@ defmodule StickerShop.Orders do
     if items == [] do
       0
     else
-      total_area_mm2 =
-        Enum.reduce(items, 0.0, fn item, acc ->
-          item_area_mm2 =
-            if item.format == "poster_a4" do
-              @usable_a4_area_mm2
-            else
-              {def_w, def_h} =
-                Formats.dimensions_for(item.sticker, item.format || Formats.default_id())
+      {sticker_area_mm2, merch_cost} =
+        Enum.reduce(items, {0.0, 0}, fn item, {area_acc, merch_acc} ->
+          if item.sticker && Sticker.merch_item?(item.sticker) do
+            {area_acc, merch_acc + item.quantity * (item.sticker.unit_cost_cents || 0)}
+          else
+            item_area_mm2 =
+              if item.format == "poster_a4" do
+                @usable_a4_area_mm2
+              else
+                {def_w, def_h} =
+                  Formats.dimensions_for(item.sticker, item.format || Formats.default_id())
 
-              w = (item.width_mm || def_w || 60) * 1.0
-              h = (item.height_mm || def_h || 60) * 1.0
-              (w + 2.0) * (h + 2.0)
-            end
+                w = (item.width_mm || def_w || 60) * 1.0
+                h = (item.height_mm || def_h || 60) * 1.0
+                (w + 2.0) * (h + 2.0)
+              end
 
-          acc + item_area_mm2 * item.quantity
+            {area_acc + item_area_mm2 * item.quantity, merch_acc}
+          end
         end)
 
-      round(total_area_mm2 / @usable_a4_area_mm2 * unit_cost_cents)
+      round(sticker_area_mm2 / @usable_a4_area_mm2 * unit_cost_cents) + merch_cost
     end
   end
+
+  defp reserve_items_stock(repo, validated_items) do
+    validated_items
+    |> Enum.group_by(& &1.sticker_id)
+    |> Enum.reduce_while({:ok, :reserved}, fn {sticker_id, lines}, acc ->
+      sticker = hd(lines).sticker
+      total_qty = Enum.reduce(lines, 0, &(&1.quantity + &2))
+
+      if is_integer(sticker.stock_quantity) do
+        {updated_count, _} =
+          repo.update_all(
+            from(s in Sticker, where: s.id == ^sticker_id and s.stock_quantity >= ^total_qty),
+            inc: [stock_quantity: -total_qty]
+          )
+
+        if updated_count == 1 do
+          {:cont, acc}
+        else
+          {:halt, {:error, {:out_of_stock, sticker.name}}}
+        end
+      else
+        {:cont, acc}
+      end
+    end)
+  end
+
+  defp restore_order_stock(%Order{order_items: items}) when is_list(items) do
+    Enum.each(items, fn item ->
+      if item.sticker && is_integer(item.sticker.stock_quantity) do
+        Repo.update_all(
+          from(s in Sticker, where: s.id == ^item.sticker_id and not is_nil(s.stock_quantity)),
+          inc: [stock_quantity: item.quantity]
+        )
+      end
+    end)
+  end
+
+  defp restore_order_stock(_), do: :ok
 
   def change_order(%Order{} = order, attrs \\ %{}) do
     Order.changeset(order, attrs)

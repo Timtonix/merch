@@ -363,16 +363,21 @@ defmodule StickerShop.Orders.OrderNotifier do
 
   defp render_items_rows_html(order_items) do
     Enum.map_join(order_items, "\n", fn item ->
-      format = Formats.get(item.format || Formats.default_id())
+      {label, dims} = item_format_info(item)
       sticker_name = if item.sticker, do: item.sticker.name, else: "Sticker"
       unit_price = Catalog.format_price_cents(item.unit_price_cents)
       line_total = Catalog.format_price_cents(item.quantity * item.unit_price_cents)
+
+      preorder_tag =
+        if item.sticker && Map.get(item.sticker, :preorder, false),
+          do: " · Prévente",
+          else: ""
 
       """
       <tr style="border-bottom: 1px solid #f4f4f5;">
         <td style="padding: 10px 0;">
           <div style="font-weight: 600; color: #18181b;">#{escape_html(sticker_name)}</div>
-          <div style="font-size: 12px; color: #71717a;">#{escape_html(format.label)} (#{escape_html(format.dimensions_label)}) · #{unit_price} / u</div>
+          <div style="font-size: 12px; color: #71717a;">#{escape_html(label)} (#{escape_html(dims)})#{preorder_tag} · #{unit_price} / u</div>
         </td>
         <td style="padding: 10px 8px; text-align: center; font-weight: 600; color: #3f3f46;">
           ×#{item.quantity}
@@ -387,13 +392,28 @@ defmodule StickerShop.Orders.OrderNotifier do
 
   defp render_items_text(order_items) do
     Enum.map_join(order_items, "\n", fn item ->
-      format = Formats.get(item.format || Formats.default_id())
+      {label, dims} = item_format_info(item)
       sticker_name = if item.sticker, do: item.sticker.name, else: "Sticker"
       unit_price = Catalog.format_price_cents(item.unit_price_cents)
       line_total = Catalog.format_price_cents(item.quantity * item.unit_price_cents)
 
-      "- #{item.quantity}x #{sticker_name} [#{format.label} #{format.dimensions_label}] (#{unit_price}/u) = #{line_total}"
+      preorder_tag =
+        if item.sticker && Map.get(item.sticker, :preorder, false),
+          do: " · Prévente",
+          else: ""
+
+      "- #{item.quantity}x #{sticker_name} [#{label} #{dims}#{preorder_tag}] (#{unit_price}/u) = #{line_total}"
     end)
+  end
+
+  defp item_format_info(item) do
+    if item.sticker && StickerShop.Catalog.Sticker.merch_item?(item.sticker) do
+      fmt = Formats.get_for_sticker(item.sticker, item.format || Formats.default_id())
+      {fmt.label, fmt.dimensions_label}
+    else
+      format = Formats.get(item.format || Formats.default_id())
+      {format.label, format.dimensions_label}
+    end
   end
 
   defp discount_rows_html(%Order{discount_cents: discount_cents} = order)

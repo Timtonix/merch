@@ -37,7 +37,7 @@ defmodule StickerShopWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="sticky top-0 z-40 overflow-x-clip border-b border-zinc-200/80 bg-base-100/80 backdrop-blur-md dark:border-zinc-800">
+    <header class="sticky top-0 z-40 overflow-x-clip border-b border-zinc-200/80 bg-base-100/85 backdrop-blur-md dark:border-zinc-800">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3 lg:px-8">
         <.link navigate={~p"/"} class="group flex min-w-0 items-center gap-2 sm:gap-3">
           <img
@@ -45,47 +45,116 @@ defmodule StickerShopWeb.Layouts do
             alt="Logo"
             class="size-8 shrink-0 rounded-xl object-contain transition group-hover:scale-105 sm:size-10 sm:rounded-2xl"
           />
-          <span class="hidden min-[430px]:block min-w-0 leading-tight">
+          <span class="min-w-0 leading-tight">
             <span class="block truncate text-sm font-semibold tracking-tight">Timtomerch</span>
             <span class="hidden sm:block text-xs text-zinc-500">
-              Stickers · impression à la demande
+              Stickers · linos & merch
             </span>
           </span>
         </.link>
 
-        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          <.link
-            id="nav-shop-link"
-            navigate={~p"/boutique"}
-            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 sm:px-3 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <!-- Navigation Desktop -->
+          <nav class="hidden md:flex items-center gap-2">
+            <.link
+              id="nav-shop-link"
+              navigate={~p"/boutique"}
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              <.icon name="hero-squares-2x2" class="size-3.5" />
+              <span>Stickers</span>
+            </.link>
+
+            <.link
+              id="nav-gallery-link"
+              navigate={~p"/galerie"}
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-200/90 bg-indigo-50/90 px-3 py-1.5 text-xs font-semibold text-indigo-800 shadow-2xs transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-900/70"
+            >
+              <.icon name="hero-photo" class="size-3.5" />
+              <span>Galerie & Merch</span>
+            </.link>
+
+            <.link
+              id="nav-create-link"
+              navigate={~p"/creer"}
+              title="Créer un sticker rond personnalisé"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-300/90 bg-emerald-50/90 px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/70"
+            >
+              <.icon name="hero-sparkles" class="size-3.5" />
+              <span>Créer</span>
+            </.link>
+
+            <a
+              id="nav-admin-link"
+              href={~p"/admin"}
+              title="Administration"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 text-xs font-semibold text-zinc-600 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              <.icon name="hero-cog-6-tooth" class="size-3.5" />
+              <span>Admin</span>
+            </a>
+          </nav>
+
+          <.theme_toggle />
+
+          <button
+            id="mobile-nav-toggle"
+            type="button"
+            phx-click={JS.toggle(to: "#mobile-nav-menu")}
+            aria-label="Ouvrir le menu de navigation"
+            class="flex size-8 cursor-pointer items-center justify-center rounded-full border border-zinc-200/90 bg-white/90 text-zinc-700 shadow-2xs transition hover:bg-zinc-100 md:hidden dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200"
           >
-            <.icon name="hero-squares-2x2" class="size-3.5" />
-            <span>Boutique</span>
+            <.icon name="hero-bars-3" class="size-4" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Menu mobile dépliable -->
+      <nav
+        id="mobile-nav-menu"
+        class="hidden border-t border-zinc-200/80 bg-base-100/95 px-3 py-3 backdrop-blur-md md:hidden dark:border-zinc-800"
+      >
+        <div class="grid grid-cols-2 gap-2">
+          <.link
+            id="mobile-nav-shop-link"
+            navigate={~p"/boutique"}
+            phx-click={JS.hide(to: "#mobile-nav-menu")}
+            class="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-bold text-zinc-800 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+          >
+            <.icon name="hero-squares-2x2" class="size-4 text-zinc-500" />
+            <span>Stickers</span>
           </.link>
 
           <.link
-            id="nav-create-link"
-            navigate={~p"/creer"}
-            title="Créer un sticker rond personnalisé"
-            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-300/90 bg-emerald-50/90 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:border-emerald-400 hover:bg-emerald-100 sm:px-3 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/70"
+            id="mobile-nav-gallery-link"
+            navigate={~p"/galerie"}
+            phx-click={JS.hide(to: "#mobile-nav-menu")}
+            class="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-3 py-2.5 text-xs font-bold text-indigo-900 shadow-2xs dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
           >
-            <.icon name="hero-sparkles" class="size-3.5" />
-            <span class="hidden sm:inline">Créer un sticker</span>
-            <span class="sm:hidden">Créer</span>
+            <.icon name="hero-photo" class="size-4 text-indigo-600 dark:text-indigo-400" />
+            <span>Galerie & Merch</span>
+          </.link>
+
+          <.link
+            id="mobile-nav-create-link"
+            navigate={~p"/creer"}
+            phx-click={JS.hide(to: "#mobile-nav-menu")}
+            class="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3 py-2.5 text-xs font-bold text-emerald-900 shadow-2xs dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+          >
+            <.icon name="hero-sparkles" class="size-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Créer un sticker</span>
           </.link>
 
           <a
-            id="nav-admin-link"
+            id="mobile-nav-admin-link"
             href={~p"/admin"}
-            title="Administration"
-            class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-2 py-1.5 text-xs font-semibold text-zinc-600 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 sm:px-2.5 dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+            class="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2.5 text-xs font-bold text-zinc-700 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
           >
-            <.icon name="hero-cog-6-tooth" class="size-3.5" />
-            <span class="hidden sm:inline">Admin</span>
+            <.icon name="hero-cog-6-tooth" class="size-4 text-zinc-500" />
+            <span>Admin</span>
           </a>
-          <.theme_toggle />
         </div>
-      </div>
+      </nav>
     </header>
 
     <main class="overflow-x-clip px-3 py-4 sm:px-6 sm:py-8 lg:px-8">

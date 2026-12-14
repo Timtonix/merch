@@ -8,6 +8,7 @@ defmodule StickerShop.Catalog.Sticker do
 
   @max_a4_short_mm 202
   @max_a4_long_mm 286
+  @product_types ["sticker", "art", "merch"]
 
   schema "stickers" do
     field :name, :string
@@ -21,11 +22,53 @@ defmodule StickerShop.Catalog.Sticker do
     field :active, :boolean, default: true
     field :custom, :boolean, default: false
     field :share_token, :string
+    field :product_type, :string, default: "sticker"
+    field :description, :string
+    field :technique, :string
+    field :dimensions_label, :string
+    field :edition_label, :string
+    field :stock_quantity, :integer
+    field :preorder, :boolean, default: false
+    field :preorder_note, :string
+    field :unit_cost_cents, :integer
+    field :extra_images, {:array, :string}, default: []
 
     has_many :order_items, StickerShop.Orders.OrderItem
 
     timestamps(type: :utc_datetime)
   end
+
+  def product_types, do: @product_types
+
+  def merch_item?(%__MODULE__{product_type: type}) when type in ["art", "merch"], do: true
+  def merch_item?(%{product_type: type}) when type in ["art", "merch"], do: true
+  def merch_item?(_), do: false
+
+  def sticker_item?(%__MODULE__{product_type: "sticker"}), do: true
+  def sticker_item?(%{product_type: "sticker"}), do: true
+  def sticker_item?(_), do: false
+
+  def out_of_stock?(%__MODULE__{stock_quantity: qty}) when is_integer(qty) and qty <= 0, do: true
+  def out_of_stock?(%{stock_quantity: qty}) when is_integer(qty) and qty <= 0, do: true
+  def out_of_stock?(_), do: false
+
+  def product_type_label("art"), do: "Affiche / Art"
+  def product_type_label("merch"), do: "Merch"
+  def product_type_label(_), do: "Sticker"
+
+  def all_images(%__MODULE__{image_path: main, extra_images: extras}) do
+    [main | extras || []]
+    |> Enum.filter(&(is_binary(&1) and String.trim(&1) != ""))
+    |> Enum.uniq()
+  end
+
+  def all_images(%{image_path: main} = item) do
+    [main | Map.get(item, :extra_images, []) || []]
+    |> Enum.filter(&(is_binary(&1) and String.trim(&1) != ""))
+    |> Enum.uniq()
+  end
+
+  def all_images(_), do: []
 
   @doc false
   def changeset(sticker, attrs) do
@@ -40,18 +83,37 @@ defmodule StickerShop.Catalog.Sticker do
       :category,
       :tags,
       :active,
-      :custom
+      :custom,
+      :product_type,
+      :description,
+      :technique,
+      :dimensions_label,
+      :edition_label,
+      :stock_quantity,
+      :preorder,
+      :preorder_note,
+      :unit_cost_cents,
+      :extra_images
     ])
+    |> normalize_product_fields()
     |> normalize_tags_change()
     |> ensure_share_token()
     |> unique_constraint(:share_token)
     |> validate_required([:name, :unit_price_cents, :image_path, :width_mm, :height_mm])
+    |> validate_inclusion(:product_type, @product_types)
     |> validate_length(:name, min: 1, max: 120)
     |> validate_length(:category, min: 1, max: 60)
+    |> validate_length(:description, max: 2000)
+    |> validate_length(:technique, max: 160)
+    |> validate_length(:dimensions_label, max: 120)
+    |> validate_length(:edition_label, max: 120)
+    |> validate_length(:preorder_note, max: 240)
     |> validate_number(:unit_price_cents, greater_than: 0)
-    |> validate_number(:width_mm, greater_than: 0, less_than_or_equal_to: @max_a4_long_mm)
-    |> validate_number(:height_mm, greater_than: 0, less_than_or_equal_to: @max_a4_long_mm)
-    |> validate_fits_a4()
+    |> validate_number(:stock_quantity, greater_than_or_equal_to: 0)
+    |> validate_number(:unit_cost_cents, greater_than_or_equal_to: 0)
+    |> validate_number(:width_mm, greater_than: 0)
+    |> validate_number(:height_mm, greater_than: 0)
+    |> validate_sticker_a4_bounds()
     |> validate_length(:image_path, min: 1, max: 500)
   end
 
@@ -119,6 +181,52 @@ defmodule StickerShop.Catalog.Sticker do
 
     if normalized != current do
       put_change(changeset, :tags, normalized)
+    else
+      changeset
+    end
+  end
+
+  defp normalize_product_fields(changeset) do
+    product_type =
+      case get_field(changeset, :product_type) do
+        type when type in @product_types -> type
+        _ -> "sticker"
+      end
+
+    extras =
+      (get_field(changeset, :extra_images) || [])
+      |> Enum.filter(&(is_binary(&1) and String.trim(&1) != ""))
+      |> Enum.map(&String.trim/1)
+      |> Enum.uniq()
+
+    changeset =
+      changeset
+      |> put_change(:product_type, product_type)
+      |> put_change(:extra_images, extras)
+
+    if product_type in ["art", "merch"] do
+      changeset
+      |> maybe_default_change(:width_mm, 200)
+      |> maybe_default_change(:height_mm, 200)
+      |> put_change(:single_size_only, true)
+    else
+      changeset
+    end
+  end
+
+  defp maybe_default_change(changeset, field, default) do
+    case get_field(changeset, field) do
+      val when is_integer(val) and val > 0 -> changeset
+      _ -> put_change(changeset, field, default)
+    end
+  end
+
+  defp validate_sticker_a4_bounds(changeset) do
+    if get_field(changeset, :product_type) == "sticker" do
+      changeset
+      |> validate_number(:width_mm, less_than_or_equal_to: @max_a4_long_mm)
+      |> validate_number(:height_mm, less_than_or_equal_to: @max_a4_long_mm)
+      |> validate_fits_a4()
     else
       changeset
     end

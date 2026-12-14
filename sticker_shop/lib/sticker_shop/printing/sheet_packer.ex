@@ -33,7 +33,11 @@ defmodule StickerShop.Printing.SheetPacker do
     flattened_items =
       orders
       |> Enum.flat_map(fn order ->
-        Enum.flat_map(order.order_items, fn item ->
+        order.order_items
+        |> Enum.filter(fn item ->
+          is_nil(item.sticker) or Map.get(item.sticker, :product_type, "sticker") == "sticker"
+        end)
+        |> Enum.flat_map(fn item ->
           format_id = item.format || Formats.default_id()
           {def_w, def_h} = Formats.dimensions_for(item.sticker, format_id)
 

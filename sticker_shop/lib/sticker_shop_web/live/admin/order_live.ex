@@ -29,6 +29,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
       |> assign(:stickers, stickers)
+      |> assign(:merch_items, Catalog.list_merch_items())
       |> assign(:filtered_admin_stickers, stickers)
       |> assign(:admin_sticker_search, "")
       |> assign(:admin_sticker_category, "all")
@@ -42,12 +43,18 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:promo_selected_sticker_ids, [])
       |> assign(:detected_image_ratio, nil)
       |> assign_new_sticker_form(%{})
+      |> assign_new_merch_form(%{})
       |> assign_new_category_form(%{})
       |> assign_new_bonus_form(%{})
       |> assign_new_promo_form(%{})
       |> allow_upload(:sticker_image,
         accept: ~w(.svg .png .jpg .jpeg .webp),
         max_entries: 1,
+        max_file_size: 15_000_000
+      )
+      |> allow_upload(:merch_images,
+        accept: ~w(.svg .png .jpg .jpeg .webp),
+        max_entries: 5,
         max_file_size: 15_000_000
       )
       |> allow_upload(:bonus_image,
@@ -64,6 +71,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     tab =
       case params["tab"] do
         "stickers" -> :stickers
+        "merch" -> :merch
         "promos" -> :promos
         _ -> :orders
       end
@@ -557,10 +565,16 @@ defmodule StickerShopWeb.Admin.OrderLive do
       case Catalog.delete_sticker(sticker) do
         {:ok, deleted_sticker} ->
           remove_uploaded_file(deleted_sticker.image_path)
+          Enum.each(deleted_sticker.extra_images || [], &remove_uploaded_file/1)
+
+          msg =
+            if Sticker.merch_item?(deleted_sticker),
+              do: "Article supprimé du catalogue.",
+              else: "Sticker supprimé du catalogue."
 
           {:noreply,
            socket
-           |> put_flash(:info, "Sticker supprimé du catalogue.")
+           |> put_flash(:info, msg)
            |> assign(:active_admin_sticker, nil)
            |> assign(:edit_sticker_form, nil)
            |> refresh_stickers()}
@@ -694,29 +708,65 @@ defmodule StickerShopWeb.Admin.OrderLive do
     with {sticker_id, ""} <- Integer.parse(raw_id),
          %{} = sticker <- Catalog.get_sticker(sticker_id),
          name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
-         {:ok, price_cents} <- parse_price_cents(params["price_euros"]),
-         {width_mm, ""} <- Integer.parse(params["width_mm"] || ""),
-         {height_mm, ""} <- Integer.parse(params["height_mm"] || "") do
-      attrs = %{
-        name: name,
-        unit_price_cents: price_cents,
-        width_mm: width_mm,
-        height_mm: height_mm,
-        single_size_only: params["single_size_only"] == "true",
-        tags: Sticker.parse_tags(params["tags"] || "")
-      }
+         {:ok, price_cents} <- parse_price_cents(params["price_euros"]) do
+      attrs_result =
+        if Sticker.merch_item?(sticker) do
+          with {:ok, unit_cost_cents} <- parse_optional_price_cents(params["unit_cost_euros"]),
+               {:ok, stock_qty} <- parse_optional_stock(params["stock_quantity"]) do
+            {:ok,
+             %{
+               name: name,
+               product_type:
+                 if(params["product_type"] in ["art", "merch"],
+                   do: params["product_type"],
+                   else: sticker.product_type
+                 ),
+               unit_price_cents: price_cents,
+               unit_cost_cents: unit_cost_cents,
+               stock_quantity: stock_qty,
+               preorder: params["preorder"] == "true",
+               preorder_note: String.trim(params["preorder_note"] || ""),
+               dimensions_label: String.trim(params["dimensions_label"] || ""),
+               technique: String.trim(params["technique"] || ""),
+               edition_label: String.trim(params["edition_label"] || ""),
+               description: String.trim(params["description"] || ""),
+               tags: Sticker.parse_tags(params["tags"] || "")
+             }}
+          end
+        else
+          with {width_mm, ""} <- Integer.parse(params["width_mm"] || ""),
+               {height_mm, ""} <- Integer.parse(params["height_mm"] || "") do
+            {:ok,
+             %{
+               name: name,
+               unit_price_cents: price_cents,
+               width_mm: width_mm,
+               height_mm: height_mm,
+               single_size_only: params["single_size_only"] == "true",
+               tags: Sticker.parse_tags(params["tags"] || "")
+             }}
+          else
+            _ -> {:error, "Vérifie le nom, le prix et les dimensions saisis."}
+          end
+        end
 
-      case Catalog.update_sticker(sticker, attrs) do
-        {:ok, updated} ->
+      with {:ok, attrs} <- attrs_result,
+           {:ok, updated} <- Catalog.update_sticker(sticker, attrs) do
+        {:noreply,
+         socket
+         |> put_flash(
+           :info,
+           "« #{updated.name} » mis à jour (#{Catalog.format_price_cents(updated.unit_price_cents)})."
+         )
+         |> assign(:active_admin_sticker, nil)
+         |> assign(:edit_sticker_form, nil)
+         |> refresh_stickers()}
+      else
+        {:error, reason} when is_binary(reason) ->
           {:noreply,
            socket
-           |> put_flash(
-             :info,
-             "Sticker « #{updated.name} » mis à jour (#{Catalog.format_price_cents(updated.unit_price_cents)} · #{updated.width_mm}×#{updated.height_mm} mm)."
-           )
-           |> assign(:active_admin_sticker, nil)
-           |> assign(:edit_sticker_form, nil)
-           |> refresh_stickers()}
+           |> put_flash(:error, reason)
+           |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
 
         {:error, changeset} ->
           msg =
@@ -727,7 +777,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
           {:noreply,
            socket
-           |> put_flash(:error, "Impossible de modifier ce sticker (#{msg}).")
+           |> put_flash(:error, "Impossible de modifier cet article (#{msg}).")
            |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
       end
     else
@@ -740,8 +790,102 @@ defmodule StickerShopWeb.Admin.OrderLive do
       _ ->
         {:noreply,
          socket
-         |> put_flash(:error, "Vérifie le nom, le prix et les dimensions saisis.")
+         |> put_flash(:error, "Vérifie le nom et le prix saisis.")
          |> assign(:edit_sticker_form, to_form(params, as: :edit_sticker))}
+    end
+  end
+
+  def handle_event("validate_merch", %{"new_merch" => params}, socket) do
+    {:noreply, assign_new_merch_form(socket, params)}
+  end
+
+  def handle_event("cancel_merch_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :merch_images, ref)}
+  end
+
+  def handle_event("save_merch", %{"new_merch" => params}, socket) do
+    uploaded_files =
+      consume_uploaded_entries(socket, :merch_images, fn %{path: path}, entry ->
+        ext = Path.extname(entry.client_name) |> String.downcase()
+        timestamp = System.system_time(:millisecond)
+        random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+        clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+        filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+        ImageOptimizer.save_uploaded_sticker(path, filename)
+      end)
+
+    main_image = List.first(uploaded_files)
+    extra_images = Enum.drop(uploaded_files, 1)
+
+    product_type =
+      if params["product_type"] in ["art", "merch"], do: params["product_type"], else: "art"
+
+    with name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
+         {:ok, price_cents} <- parse_price_cents(params["price_euros"]),
+         {:ok, unit_cost_cents} <- parse_optional_price_cents(params["unit_cost_euros"]),
+         {:ok, stock_qty} <- parse_optional_stock(params["stock_quantity"]),
+         true <- not is_nil(main_image) do
+      attrs = %{
+        name: name,
+        product_type: product_type,
+        unit_price_cents: price_cents,
+        unit_cost_cents: unit_cost_cents,
+        stock_quantity: stock_qty,
+        preorder: params["preorder"] == "true",
+        preorder_note: String.trim(params["preorder_note"] || ""),
+        dimensions_label: String.trim(params["dimensions_label"] || ""),
+        technique: String.trim(params["technique"] || ""),
+        edition_label: String.trim(params["edition_label"] || ""),
+        description: String.trim(params["description"] || ""),
+        tags: Sticker.parse_tags(params["tags"] || ""),
+        image_path: main_image,
+        extra_images: extra_images,
+        width_mm: 200,
+        height_mm: 200,
+        single_size_only: true,
+        category: "general",
+        active: true
+      }
+
+      case Catalog.create_sticker(attrs) do
+        {:ok, created} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Pièce « #{created.name} » ajoutée à la galerie !")
+           |> refresh_stickers()
+           |> assign_new_merch_form(%{})}
+
+        {:error, _changeset} ->
+          Enum.each(uploaded_files, &remove_uploaded_file/1)
+
+          {:noreply,
+           socket
+           |> put_flash(:error, "Impossible de créer la pièce. Vérifie les champs.")
+           |> assign_new_merch_form(params)}
+      end
+    else
+      false ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Ajoute au moins une photo pour la pièce.")
+         |> assign_new_merch_form(params)}
+
+      {:error, reason} ->
+        Enum.each(uploaded_files, &remove_uploaded_file/1)
+
+        {:noreply,
+         socket
+         |> put_flash(:error, reason)
+         |> assign_new_merch_form(params)}
+
+      _ ->
+        Enum.each(uploaded_files, &remove_uploaded_file/1)
+
+        {:noreply,
+         socket
+         |> put_flash(:error, "Vérifie le nom et le prix de la pièce.")
+         |> assign_new_merch_form(params)}
     end
   end
 
@@ -1178,7 +1322,24 @@ defmodule StickerShopWeb.Admin.OrderLive do
   defp assign_admin_modal_sticker(socket, %{} = sticker) do
     edit_params = %{
       "name" => sticker.name,
+      "product_type" => sticker.product_type || "sticker",
       "price_euros" => format_price_input(sticker.unit_price_cents),
+      "unit_cost_euros" =>
+        if(is_integer(sticker.unit_cost_cents),
+          do: format_price_input(sticker.unit_cost_cents),
+          else: ""
+        ),
+      "stock_quantity" =>
+        if(is_integer(sticker.stock_quantity),
+          do: Integer.to_string(sticker.stock_quantity),
+          else: ""
+        ),
+      "preorder" => to_string(sticker.preorder || false),
+      "preorder_note" => sticker.preorder_note || "",
+      "dimensions_label" => sticker.dimensions_label || "",
+      "technique" => sticker.technique || "",
+      "edition_label" => sticker.edition_label || "",
+      "description" => sticker.description || "",
       "width_mm" => Integer.to_string(sticker.width_mm),
       "height_mm" => Integer.to_string(sticker.height_mm),
       "single_size_only" => to_string(sticker.single_size_only),
@@ -1192,6 +1353,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
   defp refresh_stickers(socket) do
     stickers = Catalog.list_stickers()
+    merch_items = Catalog.list_merch_items()
     all_tags = Catalog.list_all_tags()
     pending_custom_submissions = CustomStickers.list_pending_publications()
 
@@ -1205,11 +1367,12 @@ defmodule StickerShopWeb.Admin.OrderLive do
     active_sticker =
       case socket.assigns.active_admin_sticker do
         nil -> nil
-        cur -> Enum.find(stickers, &(&1.id == cur.id))
+        cur -> Enum.find(stickers ++ merch_items, &(&1.id == cur.id))
       end
 
     socket
     |> assign(:stickers, stickers)
+    |> assign(:merch_items, merch_items)
     |> assign(:all_tags, all_tags)
     |> assign(:pending_custom_submissions, pending_custom_submissions)
     |> assign(:filtered_admin_stickers, filtered)
@@ -1263,6 +1426,51 @@ defmodule StickerShopWeb.Admin.OrderLive do
 
     form_params = Map.merge(default_params, params)
     assign(socket, :new_sticker_form, to_form(form_params, as: :new_sticker))
+  end
+
+  defp assign_new_merch_form(socket, params) do
+    default_params = %{
+      "name" => "",
+      "product_type" => "art",
+      "price_euros" => "15.00",
+      "unit_cost_euros" => "",
+      "stock_quantity" => "",
+      "preorder" => "false",
+      "preorder_note" => "",
+      "dimensions_label" => "",
+      "technique" => "",
+      "edition_label" => "",
+      "description" => "",
+      "tags" => ""
+    }
+
+    form_params = Map.merge(default_params, params)
+    assign(socket, :new_merch_form, to_form(form_params, as: :new_merch))
+  end
+
+  defp parse_optional_price_cents(nil), do: {:ok, nil}
+
+  defp parse_optional_price_cents(str) when is_binary(str) do
+    if String.trim(str) == "" do
+      {:ok, nil}
+    else
+      parse_price_cents(str)
+    end
+  end
+
+  defp parse_optional_stock(nil), do: {:ok, nil}
+
+  defp parse_optional_stock(str) when is_binary(str) do
+    trimmed = String.trim(str)
+
+    if trimmed == "" do
+      {:ok, nil}
+    else
+      case Integer.parse(trimmed) do
+        {qty, ""} when qty >= 0 -> {:ok, qty}
+        _ -> {:error, "Stock invalide (entier >= 0 ou vide pour illimité)."}
+      end
+    end
   end
 
   defp assign_new_promo_form(socket, params) do

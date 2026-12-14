@@ -2,7 +2,7 @@ defmodule StickerShopWeb.ShopLive do
   use StickerShopWeb, :live_view
 
   alias StickerShop.Catalog
-  alias StickerShop.Catalog.{Category, Formats}
+  alias StickerShop.Catalog.{Category, Formats, Sticker}
   alias StickerShop.CustomStickers
   alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
@@ -30,6 +30,7 @@ defmodule StickerShopWeb.ShopLive do
       |> Enum.map(& &1.slug)
 
     all_stickers = Catalog.list_active_stickers()
+    all_merch = Catalog.list_active_merch_items()
     active_promotions = Promotions.list_active_promotions()
 
     initial_filtered =
@@ -45,7 +46,11 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, categories_by_slug)
       |> assign(:all_stickers, all_stickers)
-      |> assign(:stickers_by_id, Map.new(all_stickers, &{&1.id, &1}))
+      |> assign(:all_merch, all_merch)
+      |> assign(:gallery_filter, "all")
+      |> assign(:filtered_merch, all_merch)
+      |> assign(:active_photo_index, 0)
+      |> assign(:stickers_by_id, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
       |> assign(:active_promotions, active_promotions)
       |> assign(:formats, Formats.all())
       |> assign(:selected_formats, %{})
@@ -92,7 +97,10 @@ defmodule StickerShopWeb.ShopLive do
 
     case socket.assigns.live_action do
       :landing ->
-        {:noreply, assign(socket, :page_title, "Stickers Antifascistes · Boutique & Créateur")}
+        {:noreply, assign(socket, :page_title, "Stickers, Linos & Merch · Timtomerch")}
+
+      :gallery ->
+        {:noreply, assign(socket, :page_title, "Galerie & Merch · Timtomerch")}
 
       :customizer ->
         {:noreply, assign(socket, :page_title, "Créer mon sticker rond")}
@@ -175,6 +183,23 @@ defmodule StickerShopWeb.ShopLive do
   def handle_event("set_grid_density", %{"density" => density}, socket)
       when density in ["2", "3", "4"] do
     {:noreply, assign(socket, :grid_density, density)}
+  end
+
+  def handle_event("filter_gallery", %{"filter" => filter}, socket)
+      when filter in ["all", "art", "merch", "preorder"] do
+    filtered_merch = filter_merch_items(socket.assigns.all_merch, filter)
+
+    {:noreply,
+     socket
+     |> assign(:gallery_filter, filter)
+     |> assign(:filtered_merch, filtered_merch)}
+  end
+
+  def handle_event("select_modal_photo", %{"index" => raw_idx}, socket) do
+    case Integer.parse(to_string(raw_idx)) do
+      {idx, ""} when idx >= 0 -> {:noreply, assign(socket, :active_photo_index, idx)}
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("open_sticker_modal", %{"id" => raw_id}, socket) do
@@ -552,6 +577,7 @@ defmodule StickerShopWeb.ShopLive do
         case Orders.create_order(attrs, items) do
           {:ok, order} ->
             all_stickers = Catalog.list_active_stickers()
+            all_merch = Catalog.list_active_merch_items()
             active_promotions = Promotions.list_active_promotions()
 
             counts =
@@ -567,11 +593,17 @@ defmodule StickerShopWeb.ShopLive do
               |> Enum.filter(& &1.sticker)
               |> Map.new(&{&1.sticker.id, &1.sticker})
 
-            stickers_by_id = Map.merge(custom_map, Map.new(all_stickers, &{&1.id, &1}))
+            stickers_by_id =
+              Map.merge(custom_map, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
 
             {:noreply,
              socket
              |> assign(:all_stickers, all_stickers)
+             |> assign(:all_merch, all_merch)
+             |> assign(
+               :filtered_merch,
+               filter_merch_items(all_merch, socket.assigns.gallery_filter)
+             )
              |> assign(:stickers_by_id, stickers_by_id)
              |> assign(:active_promotions, active_promotions)
              |> assign(:category_counts, counts)
@@ -600,6 +632,25 @@ defmodule StickerShopWeb.ShopLive do
             {:noreply,
              put_flash(socket, :error, "Ajoute au moins un sticker avant de commander.")}
 
+          {:error, {:out_of_stock, item_name}} ->
+            all_merch = Catalog.list_active_merch_items()
+
+            stickers_by_id =
+              Map.merge(socket.assigns.stickers_by_id, Map.new(all_merch, &{&1.id, &1}))
+
+            {:noreply,
+             socket
+             |> assign(:all_merch, all_merch)
+             |> assign(
+               :filtered_merch,
+               filter_merch_items(all_merch, socket.assigns.gallery_filter)
+             )
+             |> assign(:stickers_by_id, stickers_by_id)
+             |> put_flash(
+               :error,
+               "Stock insuffisant pour « #{item_name} ». Ajuste la quantité dans ton panier."
+             )}
+
           {:error, :sticker_unavailable} ->
             {:noreply, put_flash(socket, :error, "Un sticker du panier n'est plus disponible.")}
 
@@ -617,10 +668,18 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   defp close_active_sticker(socket) do
-    socket = assign(socket, active_sticker: nil, active_custom_sticker: nil)
+    prev_sticker = socket.assigns.active_sticker
+
+    socket =
+      assign(socket, active_sticker: nil, active_custom_sticker: nil, active_photo_index: 0)
 
     if socket.assigns.live_action == :shared_sticker do
-      push_patch(socket, to: ~p"/boutique")
+      target =
+        if prev_sticker && Sticker.merch_item?(prev_sticker),
+          do: ~p"/galerie",
+          else: ~p"/boutique"
+
+      push_patch(socket, to: target)
     else
       socket
     end
@@ -645,6 +704,7 @@ defmodule StickerShopWeb.ShopLive do
        |> assign(:active_sticker, sticker)
        |> assign(:active_custom_sticker, nil)
        |> assign(:pending_shared_sticker, nil)
+       |> assign(:active_photo_index, 0)
        |> assign(:preview_scale_mode, "hd")
        |> assign(:page_title, "#{sticker.name} · Sticker")}
     end
@@ -684,6 +744,7 @@ defmodule StickerShopWeb.ShopLive do
          socket
          |> assign(:active_sticker, sticker)
          |> assign(:active_custom_sticker, custom)
+         |> assign(:active_photo_index, 0)
          |> assign(:preview_scale_mode, "hd")}
 
       _ ->
@@ -801,27 +862,43 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
+  defp filter_merch_items(items, "art"), do: Enum.filter(items, &(&1.product_type == "art"))
+  defp filter_merch_items(items, "merch"), do: Enum.filter(items, &(&1.product_type == "merch"))
+  defp filter_merch_items(items, "preorder"), do: Enum.filter(items, & &1.preorder)
+  defp filter_merch_items(items, _), do: items
+
   defp bump_quantity(socket, raw_id, format_id, delta) do
     with {id, ""} <- Integer.parse(raw_id),
          %{} = sticker <- Map.get(socket.assigns.stickers_by_id, id) do
       key = {id, format_id}
+      stock_cap = Map.get(sticker, :stock_quantity)
 
-      quantities =
-        Map.update(socket.assigns.quantities, key, max(delta, 0), fn qty ->
-          (qty + delta) |> max(0) |> min(@max_quantity)
-        end)
+      if delta > 0 and is_integer(stock_cap) and stock_cap <= 0 do
+        put_flash(socket, :error, "« #{sticker.name} » est épuisé.")
+      else
+        max_allowed =
+          if is_integer(stock_cap), do: min(@max_quantity, max(stock_cap, 0)), else: @max_quantity
 
-      socket
-      |> assign(:quantities, quantities)
-      |> assign_cart(cart_lines(socket.assigns.stickers_by_id, quantities))
-      |> assign(:placed_order, nil)
-      |> maybe_stream_insert_catalog_sticker(sticker)
+        quantities =
+          Map.update(socket.assigns.quantities, key, min(max(delta, 0), max_allowed), fn qty ->
+            (qty + delta) |> max(0) |> min(max_allowed)
+          end)
+
+        socket
+        |> assign(:quantities, quantities)
+        |> assign_cart(cart_lines(socket.assigns.stickers_by_id, quantities))
+        |> assign(:placed_order, nil)
+        |> maybe_stream_insert_catalog_sticker(sticker)
+      end
     else
       _ -> socket
     end
   end
 
   defp maybe_stream_insert_catalog_sticker(socket, %{custom: true}), do: socket
+
+  defp maybe_stream_insert_catalog_sticker(socket, %{product_type: t}) when t != "sticker",
+    do: socket
 
   defp maybe_stream_insert_catalog_sticker(socket, sticker) do
     if socket.assigns.live_action != :customizer and
