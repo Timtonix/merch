@@ -988,10 +988,17 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
         image_path: "/images/insantifa.png"
       })
 
+    {:ok, variant} =
+      Catalog.create_variant(lino, %{
+        label: "Tirage #1",
+        stock_quantity: 1,
+        image_path: "/images/insantifa.png"
+      })
+
     {:ok, merch_order} =
       Orders.create_order(
         %{customer_name: "Sacha Test", customer_email: "sacha@example.com"},
-        [%{sticker_id: lino.id, quantity: 1}]
+        [%{sticker_id: lino.id, variant_id: variant.id, quantity: 1}]
       )
 
     [item] = merch_order.order_items
@@ -1014,11 +1021,22 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     refute has_element?(view, "#admin-sticker-modal")
     assert is_nil(Catalog.get_sticker(lino.id))
 
-    # Onglet Commandes -> affiche le nom, badge Supprimé et Image non dispo + aperçu sans crash
+    # Onglet Commandes -> filtres Annulées et Toutes + aperçu sans crash
     view |> element("#tab-orders-btn") |> render_click()
-    view |> element("#filter-status-merch") |> render_click()
+
+    view
+    |> element(~s(button[phx-click="filter_status"][phx-value-status="cancelled"]))
+    |> render_click()
+
     assert has_element?(view, "#order-card-#{merch_order.id}", "Lino Annulable")
+    assert has_element?(view, "#order-card-#{merch_order.id}", "Tirage #1")
     assert has_element?(view, "#order-card-#{merch_order.id}", "Supprimé")
+
+    view
+    |> element(~s(button[phx-click="filter_status"][phx-value-status="all"]))
+    |> render_click()
+
+    assert has_element?(view, "#order-card-#{merch_order.id}", "Tirage #1")
     assert has_element?(view, "#preview-order-item-#{item.id}", "Image non dispo")
 
     view |> element("#preview-order-item-#{item.id}") |> render_click()

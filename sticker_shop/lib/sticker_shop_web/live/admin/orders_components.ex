@@ -778,7 +778,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                     {item.variant_label}
                   </span>
                   <span
-                    :if={(item.variant && is_binary(item.variant.notes)) and item.variant.notes != ""}
+                    :if={item.variant && is_binary(item.variant.notes) && item.variant.notes != ""}
                     class="truncate text-[10px] italic text-zinc-600 dark:text-zinc-300"
                   >
                     {item.variant.notes}
