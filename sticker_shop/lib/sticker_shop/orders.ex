@@ -15,11 +15,37 @@ defmodule StickerShop.Orders do
 
   @usable_a4_area_mm2 202.0 * 286.0
 
+  def has_merch?(%Order{order_items: items}) when is_list(items) do
+    Enum.any?(items, &(&1.sticker && Sticker.merch_item?(&1.sticker)))
+  end
+
+  def has_merch?(_), do: false
+
+  def has_stickers?(%Order{order_items: items}) when is_list(items) do
+    Enum.any?(items, &(&1.sticker && not Sticker.merch_item?(&1.sticker)))
+  end
+
+  def has_stickers?(_), do: false
+
+  def has_preorder?(%Order{order_items: items}) when is_list(items) do
+    Enum.any?(items, &(&1.sticker && &1.sticker.preorder))
+  end
+
+  def has_preorder?(_), do: false
+
+  def order_content_type(%Order{} = order) do
+    case {has_stickers?(order), has_merch?(order)} do
+      {true, true} -> :mixed
+      {false, true} -> :merch_only
+      _ -> :stickers_only
+    end
+  end
+
   def list_orders(criteria \\ []) do
     base_query =
       from o in Order,
         order_by: [desc: o.inserted_at, desc: o.id],
-        preload: [order_items: :sticker]
+        preload: [order_items: [:sticker, :variant]]
 
     Enum.reduce(criteria, base_query, fn
       {:status, status}, query
@@ -31,6 +57,24 @@ defmodule StickerShop.Orders do
 
       {:payment, :paid}, query ->
         from q in query, where: q.paid == true and q.status != :cancelled
+
+      {:type, :merch}, query ->
+        merch_ids =
+          from oi in OrderItem,
+            join: s in assoc(oi, :sticker),
+            where: s.product_type in ["art", "merch"],
+            select: oi.order_id
+
+        from q in query, where: q.id in subquery(merch_ids)
+
+      {:type, :preorder}, query ->
+        preorder_ids =
+          from oi in OrderItem,
+            join: s in assoc(oi, :sticker),
+            where: s.preorder == true,
+            select: oi.order_id
+
+        from q in query, where: q.id in subquery(preorder_ids)
 
       {:search, raw_query}, query when is_binary(raw_query) ->
         apply_order_search(query, raw_query)
@@ -83,7 +127,32 @@ defmodule StickerShop.Orders do
       from o in Order,
         where: o.status == :pending,
         order_by: [asc: o.inserted_at],
-        preload: [order_items: :sticker]
+        preload: [order_items: [:sticker, :variant]]
+    )
+  end
+
+  def list_pending_sticker_orders do
+    sticker_order_ids =
+      from oi in OrderItem,
+        join: s in assoc(oi, :sticker),
+        where: s.product_type == "sticker",
+        select: oi.order_id
+
+    Repo.all(
+      from o in Order,
+        where: o.status == :pending and o.id in subquery(sticker_order_ids),
+        order_by: [asc: o.inserted_at],
+        preload: [order_items: [:sticker, :variant]]
+    )
+  end
+
+  def list_orders_for_sticker(sticker_id) when is_integer(sticker_id) do
+    Repo.all(
+      from oi in OrderItem,
+        join: o in assoc(oi, :order),
+        where: oi.sticker_id == ^sticker_id and o.status != :cancelled,
+        order_by: [desc: o.inserted_at, desc: o.id],
+        preload: [:order, :variant]
     )
   end
 
@@ -92,7 +161,7 @@ defmodule StickerShop.Orders do
       from o in Order,
         where: o.id in ^ids,
         order_by: [asc: o.inserted_at],
-        preload: [order_items: :sticker]
+        preload: [order_items: [:sticker, :variant]]
     )
   end
 
@@ -155,7 +224,7 @@ defmodule StickerShop.Orders do
   def get_order!(id) do
     Order
     |> Repo.get!(id)
-    |> Repo.preload(order_items: :sticker)
+    |> Repo.preload(order_items: [:sticker, :variant])
   end
 
   @doc """
@@ -197,6 +266,9 @@ defmodule StickerShop.Orders do
       now = DateTime.utc_now() |> DateTime.truncate(:second)
 
       Enum.map(validated_items, fn item ->
+        unit_cost_cents =
+          if Sticker.merch_item?(item.sticker), do: item.sticker.unit_cost_cents, else: nil
+
         %{
           order_id: order.id,
           sticker_id: item.sticker_id,
@@ -208,6 +280,7 @@ defmodule StickerShop.Orders do
           height_mm: item.height_mm,
           quantity: item.quantity,
           unit_price_cents: item.unit_price_cents,
+          unit_cost_cents: unit_cost_cents,
           inserted_at: now,
           updated_at: now
         }
@@ -218,6 +291,7 @@ defmodule StickerShop.Orders do
       {:ok, %{order: order}} ->
         full_order = get_order!(order.id)
         OrderNotifier.deliver_order_confirmation(full_order)
+        Catalog.broadcast_catalog_updated()
         {:ok, full_order}
 
       {:error, :order, changeset, _} ->
@@ -233,7 +307,7 @@ defmodule StickerShop.Orders do
 
   def update_order_status(%Order{} = order, status) do
     previous_status = order.status
-    order = Repo.preload(order, order_items: :sticker)
+    order = Repo.preload(order, order_items: [:sticker, :variant])
 
     result =
       Repo.transaction(fn ->
@@ -265,17 +339,35 @@ defmodule StickerShop.Orders do
           end
 
         case Repo.update(changeset) do
-          {:ok, updated} -> updated
-          {:error, err} -> Repo.rollback(err)
+          {:ok, updated} ->
+            cond do
+              status == :cancelled and previous_status != :cancelled ->
+                restore_order_stock(Repo, order)
+
+              previous_status == :cancelled and status != :cancelled ->
+                case reserve_order_items_stock(Repo, order.order_items) do
+                  {:ok, :reserved} -> :ok
+                  {:error, reason} -> Repo.rollback(reason)
+                end
+
+              true ->
+                :ok
+            end
+
+            updated
+
+          {:error, err} ->
+            Repo.rollback(err)
         end
       end)
 
     case result do
       {:ok, updated} ->
-        updated = Repo.preload(updated, order_items: :sticker)
+        updated = Repo.preload(updated, order_items: [:sticker, :variant])
 
-        if status == :cancelled and previous_status != :cancelled do
-          restore_order_stock(updated)
+        if (status == :cancelled and previous_status != :cancelled) or
+             (previous_status == :cancelled and status != :cancelled) do
+          Catalog.broadcast_catalog_updated()
         end
 
         if status == :printed and previous_status != :printed do
@@ -301,7 +393,7 @@ defmodule StickerShop.Orders do
          |> Order.payment_changeset(attrs)
          |> Repo.update() do
       {:ok, updated} ->
-        {:ok, Repo.preload(updated, order_items: :sticker)}
+        {:ok, Repo.preload(updated, order_items: [:sticker, :variant])}
 
       error ->
         error
@@ -386,7 +478,8 @@ defmodule StickerShop.Orders do
         order_merch =
           Enum.reduce(order.order_items || [], 0, fn item, item_acc ->
             if item.sticker && Sticker.merch_item?(item.sticker) do
-              item_acc + item.quantity * (item.sticker.unit_cost_cents || 0)
+              unit_cost = Map.get(item, :unit_cost_cents) || item.sticker.unit_cost_cents || 0
+              item_acc + item.quantity * unit_cost
             else
               item_acc
             end
@@ -441,7 +534,8 @@ defmodule StickerShop.Orders do
       {sticker_area_mm2, merch_cost} =
         Enum.reduce(items, {0.0, 0}, fn item, {area_acc, merch_acc} ->
           if item.sticker && Sticker.merch_item?(item.sticker) do
-            {area_acc, merch_acc + item.quantity * (item.sticker.unit_cost_cents || 0)}
+            unit_cost = Map.get(item, :unit_cost_cents) || item.sticker.unit_cost_cents || 0
+            {area_acc, merch_acc + item.quantity * unit_cost}
           else
             item_area_mm2 =
               if item.format == "poster_a4" do
@@ -519,17 +613,34 @@ defmodule StickerShop.Orders do
     end)
   end
 
-  defp restore_order_stock(%Order{order_items: items}) when is_list(items) do
+  defp reserve_order_items_stock(repo, order_items) when is_list(order_items) do
+    validated_like =
+      Enum.map(order_items, fn item ->
+        sticker = item.sticker || Catalog.get_sticker!(item.sticker_id)
+
+        %{
+          sticker: sticker,
+          sticker_id: item.sticker_id,
+          variant_id: item.variant_id,
+          variant_label: item.variant_label,
+          quantity: item.quantity
+        }
+      end)
+
+    reserve_items_stock(repo, validated_like)
+  end
+
+  defp restore_order_stock(repo, %Order{order_items: items}) when is_list(items) do
     Enum.each(items, fn item ->
       cond do
         not is_nil(item.variant_id) ->
-          Repo.update_all(
+          repo.update_all(
             from(v in ProductVariant, where: v.id == ^item.variant_id),
             inc: [stock_quantity: item.quantity]
           )
 
         item.sticker && is_integer(item.sticker.stock_quantity) ->
-          Repo.update_all(
+          repo.update_all(
             from(s in Sticker, where: s.id == ^item.sticker_id and not is_nil(s.stock_quantity)),
             inc: [stock_quantity: item.quantity]
           )
@@ -540,7 +651,7 @@ defmodule StickerShop.Orders do
     end)
   end
 
-  defp restore_order_stock(_), do: :ok
+  defp restore_order_stock(_repo, _), do: :ok
 
   def change_order(%Order{} = order, attrs \\ %{}) do
     Order.changeset(order, attrs)
@@ -808,7 +919,51 @@ defmodule StickerShop.Orders do
           join: o in assoc(oi, :order),
           join: s in assoc(oi, :sticker),
           where: o.status != :cancelled and s.product_type in ["art", "merch"],
-          select: coalesce(sum(oi.quantity * coalesce(s.unit_cost_cents, 0)), 0)
+          select:
+            coalesce(
+              sum(oi.quantity * coalesce(oi.unit_cost_cents, coalesce(s.unit_cost_cents, 0))),
+              0
+            )
+      )
+      |> to_int()
+
+    merch_orders_count =
+      Repo.one(
+        from o in Order,
+          join: oi in assoc(o, :order_items),
+          join: s in assoc(oi, :sticker),
+          where: s.product_type in ["art", "merch"],
+          select: count(o.id, :distinct)
+      )
+      |> to_int()
+
+    pending_merch_orders_count =
+      Repo.one(
+        from o in Order,
+          join: oi in assoc(o, :order_items),
+          join: s in assoc(oi, :sticker),
+          where: o.status == :pending and s.product_type in ["art", "merch"],
+          select: count(o.id, :distinct)
+      )
+      |> to_int()
+
+    pending_sticker_orders_count =
+      Repo.one(
+        from o in Order,
+          join: oi in assoc(o, :order_items),
+          join: s in assoc(oi, :sticker),
+          where: o.status == :pending and s.product_type == "sticker",
+          select: count(o.id, :distinct)
+      )
+      |> to_int()
+
+    preorder_orders_count =
+      Repo.one(
+        from o in Order,
+          join: oi in assoc(o, :order_items),
+          join: s in assoc(oi, :sticker),
+          where: o.status != :cancelled and s.preorder == true,
+          select: count(o.id, :distinct)
       )
       |> to_int()
 
@@ -843,6 +998,10 @@ defmodule StickerShop.Orders do
       cancelled_orders_count: cancelled_orders_count,
       unpaid_orders_count: unpaid_count,
       paid_orders_count: paid_count,
+      merch_orders_count: merch_orders_count,
+      pending_merch_orders_count: pending_merch_orders_count,
+      pending_sticker_orders_count: pending_sticker_orders_count,
+      preorder_orders_count: preorder_orders_count,
       pending_stickers_count: pending_stickers_count,
       estimated_pages: pending_pages,
       payment_summary: payment_summary,

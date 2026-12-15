@@ -5,6 +5,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
   import StickerShopWeb.Shop.Helpers
 
   alias StickerShop.Catalog
+  alias StickerShop.Orders
 
   attr :applied_promo_code, :any, required: true
   attr :cart_count, :any, required: true
@@ -15,6 +16,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
   attr :cart_total_cents, :any, required: true
   attr :cart_upsell_hints, :any, required: true
   attr :form, :any, required: true
+  attr :live_action, :any, default: :index
   attr :mobile_cart_open, :any, required: true
   attr :payment_info, :any, required: true
   attr :placed_order, :any, required: true
@@ -46,6 +48,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
       <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 lg:hidden" />
 
       <%= if @placed_order do %>
+        <% order_type = Orders.order_content_type(@placed_order) %>
         <div id="order-confirmation" class="space-y-4">
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-3">
@@ -78,7 +81,14 @@ defmodule StickerShopWeb.Shop.CartComponents do
             <span class="font-bold text-zinc-900 dark:text-zinc-100">
               {Catalog.format_price_cents(@placed_order.total_cents)}
             </span>
-            est transmise à l'atelier. Tu recevras un nouveau mail dès que les stickers seront imprimés !
+            <%= case order_type do %>
+              <% :merch_only -> %>
+                est transmise à l'atelier. Tu recevras un nouveau mail dès que ta commande sera prête !
+              <% :mixed -> %>
+                est transmise à l'atelier. Tu recevras un nouveau mail dès que ta commande sera prête !
+              <% _ -> %>
+                est transmise à l'atelier. Tu recevras un nouveau mail dès que les stickers seront imprimés !
+            <% end %>
           </p>
 
           <!-- Encart Moyens de paiement possibles -->
@@ -97,7 +107,9 @@ defmodule StickerShopWeb.Shop.CartComponents do
                 />
                 <span>
                   <strong class="text-zinc-900 dark:text-white">Cash (Espèces) :</strong>
-                  lors de la remise en main propre des stickers.
+                  {if order_type == :stickers_only,
+                    do: "lors de la remise en main propre des stickers.",
+                    else: "lors de la remise en main propre."}
                 </span>
               </li>
               <li class="flex items-start gap-2">
@@ -134,7 +146,14 @@ defmodule StickerShopWeb.Shop.CartComponents do
             phx-click="shop_again"
             class="inline-flex w-full items-center justify-center rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
-            Commander d'autres stickers
+            <%= case order_type do %>
+              <% :merch_only -> %>
+                Retourner à la galerie
+              <% :mixed -> %>
+                Continuer mes achats
+              <% _ -> %>
+                Commander d'autres stickers
+            <% end %>
           </button>
         </div>
       <% else %>
@@ -168,11 +187,13 @@ defmodule StickerShopWeb.Shop.CartComponents do
             id="cart-empty"
             class="rounded-2xl bg-zinc-50 px-3.5 py-5 text-center text-sm text-zinc-500 dark:bg-zinc-800/60"
           >
-            Ton panier est vide. Touche un sticker pour l'ajouter !
+            {if @live_action in [:gallery, :shared_merch],
+              do: "Ton panier est vide. Touche une pièce pour l'ajouter !",
+              else: "Ton panier est vide. Touche un sticker pour l'ajouter !"}
           </li>
           <li
             :for={line <- @cart_lines}
-            id={"cart-line-#{line.sticker.id}-#{line.format.id}"}
+            id={"cart-line-#{line.sticker.id}-#{Map.get(line, :format_id) || line.format.id}"}
             class="flex items-center justify-between gap-2.5 rounded-2xl border border-zinc-100 bg-zinc-50/70 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-800/40"
           >
             <% line_img = Map.get(line, :image_path) || line.sticker.image_path %>

@@ -126,10 +126,14 @@
       filtered_orders={@filtered_orders}
       fulfilled_orders_count={@fulfilled_orders_count}
       has_more_orders={@has_more_orders}
+      merch_orders_count={@merch_orders_count}
       paid_orders_count={@paid_orders_count}
       payment_summary={@payment_summary}
+      pending_merch_orders_count={@pending_merch_orders_count}
       pending_orders_count={@pending_orders_count}
+      pending_sticker_orders_count={@pending_sticker_orders_count}
       pending_stickers_count={@pending_stickers_count}
+      preorder_orders_count={@preorder_orders_count}
       printed_orders_count={@printed_orders_count}
       status_filter={@status_filter}
       unpaid_orders_count={@unpaid_orders_count}
@@ -155,13 +159,32 @@
 
     <MerchComponents.merch_tab
       :if={@tab == :merch}
+      admin_merch_filter={@admin_merch_filter}
+      admin_merch_search={@admin_merch_search}
+      filtered_merch_items={@filtered_merch_items}
       merch_items={@merch_items}
       new_merch_form={@new_merch_form}
       uploads={@uploads}
     />
 
+    <MerchModalComponent.merch_modal
+      :if={
+        @active_admin_sticker && @edit_sticker_form &&
+          StickerShop.Catalog.Sticker.merch_item?(@active_admin_sticker)
+      }
+      active_admin_sticker={@active_admin_sticker}
+      active_merch_orders={@active_merch_orders}
+      all_tags={@all_tags}
+      edit_sticker_form={@edit_sticker_form}
+      merch_items={@filtered_merch_items}
+      uploads={@uploads}
+    />
+
     <StickerModalComponent.sticker_modal
-      :if={@active_admin_sticker && @edit_sticker_form}
+      :if={
+        @active_admin_sticker && @edit_sticker_form &&
+          not StickerShop.Catalog.Sticker.merch_item?(@active_admin_sticker)
+      }
       active_admin_sticker={@active_admin_sticker}
       all_tags={@all_tags}
       categories={@categories}
@@ -169,6 +192,48 @@
       filtered_admin_stickers={@filtered_admin_stickers}
       uploads={@uploads}
     />
+
+    <OrdersComponents.order_item_preview_modal
+      :if={@active_order_item_preview}
+      preview={@active_order_item_preview}
+    />
+
+    <div
+      :if={@active_admin_image_preview}
+      id="admin-image-preview-modal"
+      role="dialog"
+      aria-modal="true"
+      phx-window-keydown="close_admin_image_preview"
+      phx-key="escape"
+      class="fixed inset-0 z-[60] flex items-center justify-center p-4"
+    >
+      <div
+        class="fixed inset-0 bg-black/85 backdrop-blur-xs"
+        phx-click="close_admin_image_preview"
+        aria-hidden="true"
+      />
+      <div class="relative z-10 flex max-h-[90dvh] max-w-3xl flex-col items-center gap-3">
+        <button
+          type="button"
+          phx-click="close_admin_image_preview"
+          aria-label="Fermer l'aperçu"
+          class="self-end rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+        >
+          <.icon name="hero-x-mark" class="size-5" />
+        </button>
+        <img
+          src={@active_admin_image_preview.src}
+          alt={@active_admin_image_preview.title}
+          class="max-h-[80dvh] max-w-full rounded-2xl bg-white/5 object-contain shadow-2xl"
+        />
+        <p
+          :if={@active_admin_image_preview.title != ""}
+          class="rounded-full bg-black/70 px-4 py-1 text-xs font-semibold text-white"
+        >
+          {@active_admin_image_preview.title}
+        </p>
+      </div>
+    </div>
 
     <PromosComponents.promos_tab
       :if={@tab == :promos}

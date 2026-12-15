@@ -12,6 +12,10 @@
         landing_preview_stickers={@landing_preview_stickers}
       />
     <% else %>
+      <% is_gallery_view? =
+        @live_action in [:gallery, :shared_merch] or
+          (@live_action == :shared_sticker and @active_sticker != nil and
+             StickerShop.Catalog.Sticker.merch_item?(@active_sticker)) %>
       <!-- Hero compact Studio Vinyl -->
       <section class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div class="space-y-1.5">
@@ -20,7 +24,7 @@
               <%= cond do %>
                 <% @live_action == :customizer -> %>
                   Créer mon sticker rond
-                <% @live_action == :gallery -> %>
+                <% is_gallery_view? -> %>
                   Galerie & Merch
                 <% true -> %>
                   Stickers Antifascistes
@@ -32,13 +36,13 @@
               :if={@live_action != :customizer}
               class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6"
             >
-              <%= if @live_action == :gallery do %>
+              <%= if is_gallery_view? do %>
                 Affiches, linogravures et pièces de l'atelier · remise en main propre.
               <% else %>
                 Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
               <% end %>
             </p>
-            <%= if @live_action in [:index, :shared_sticker] do %>
+            <%= if @live_action in [:index, :shared_sticker] and not is_gallery_view? do %>
               <.link
                 id="hero-create-custom-btn"
                 patch={~p"/creer"}
@@ -69,7 +73,7 @@
       </section>
 
       <GalleryComponents.shop_filter_bar
-        :if={@live_action in [:index, :shared_sticker]}
+        :if={@live_action in [:index, :shared_sticker] and not is_gallery_view?}
         categories={@categories}
         category_counts={@category_counts}
         filtered_sticker_ids={@filtered_sticker_ids}
@@ -81,7 +85,15 @@
       />
 
       <!-- Layout principal : Éditeur ou Galerie compacte + Colonne panier sticky (ou Tiroir sur mobile) -->
-      <div class="grid items-start gap-6 pb-24 lg:grid-cols-[minmax(0,1fr)_22rem] lg:pb-0 xl:grid-cols-[minmax(0,1fr)_24rem]">
+      <% show_cart_sidebar? =
+        not is_gallery_view? or @cart_count > 0 or not is_nil(@placed_order) or @mobile_cart_open %>
+      <div class={[
+        "grid items-start gap-6 pb-24 lg:pb-0",
+        if(show_cart_sidebar?,
+          do: "lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
+          else: "grid-cols-1"
+        )
+      ]}>
         <div class="min-w-0 space-y-5">
           <%= cond do %>
             <% @live_action == :customizer -> %>
@@ -91,10 +103,15 @@
                 last_created_custom={@last_created_custom}
                 quantities={@quantities}
               />
-            <% @live_action == :gallery -> %>
+            <% is_gallery_view? -> %>
               <GalleryComponents.merch_gallery
                 filtered_merch={@filtered_merch}
+                gallery_available_only={@gallery_available_only}
+                gallery_counts={@gallery_counts}
                 gallery_filter={@gallery_filter}
+                gallery_full_width={not show_cart_sidebar?}
+                gallery_search={@gallery_search}
+                gallery_sort={@gallery_sort}
                 quantities={@quantities}
               />
             <% true -> %>
@@ -114,6 +131,7 @@
         </div>
 
         <CartComponents.cart_drawer_and_sidebar
+          :if={show_cart_sidebar?}
           applied_promo_code={@applied_promo_code}
           cart_count={@cart_count}
           cart_discount_cents={@cart_discount_cents}
@@ -123,6 +141,7 @@
           cart_total_cents={@cart_total_cents}
           cart_upsell_hints={@cart_upsell_hints}
           form={@form}
+          live_action={@live_action}
           mobile_cart_open={@mobile_cart_open}
           payment_info={@payment_info}
           placed_order={@placed_order}
@@ -152,6 +171,8 @@
         custom_sizes={@custom_sizes}
         eligible_qty_by_promo_id={@eligible_qty_by_promo_id}
         filtered_sticker_ids={@filtered_sticker_ids}
+        free_price_error={@free_price_error}
+        lightbox_open={@lightbox_open}
         preview_scale_mode={@preview_scale_mode}
         quantities={@quantities}
         selected_formats={@selected_formats}

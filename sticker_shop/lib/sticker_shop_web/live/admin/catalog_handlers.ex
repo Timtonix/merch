@@ -8,6 +8,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{Category, ImageOptimizer, Sticker}
   alias StickerShop.CustomStickers
+  alias StickerShop.Orders
 
   @default_slot_size 60
 
@@ -285,14 +286,25 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   def handle_event("close_admin_sticker_modal", _params, socket) do
     {:noreply,
      socket
+     |> cancel_modal_uploads()
      |> assign(:active_admin_sticker, nil)
+     |> assign(:active_merch_orders, [])
      |> assign(:edit_sticker_form, nil)}
   end
 
   def handle_event("navigate_admin_sticker", %{"dir" => dir}, socket)
       when dir in ["prev", "next"] do
-    list = socket.assigns.filtered_admin_stickers
     active = socket.assigns.active_admin_sticker
+
+    list =
+      if active && Sticker.merch_item?(active) do
+        case socket.assigns[:filtered_merch_items] do
+          items when is_list(items) and items != [] -> items
+          _ -> socket.assigns.merch_items
+        end
+      else
+        socket.assigns.filtered_admin_stickers
+      end
 
     if is_nil(active) or length(list) <= 1 do
       {:noreply, socket}
@@ -303,7 +315,10 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       next_idx = Integer.mod(idx + step, total)
       next_sticker = Enum.at(list, next_idx)
 
-      {:noreply, assign_admin_modal_sticker(socket, next_sticker)}
+      {:noreply,
+       socket
+       |> cancel_modal_uploads()
+       |> assign_admin_modal_sticker(next_sticker)}
     end
   end
 
@@ -326,10 +341,13 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   def handle_event("delete_sticker", %{"id" => id}, socket) do
     with {sticker_id, ""} <- Integer.parse(id),
          sticker when not is_nil(sticker) <- Catalog.get_sticker(sticker_id) do
+      variant_images = Enum.map(Sticker.loaded_variants(sticker), & &1.image_path)
+
       case Catalog.delete_sticker(sticker) do
         {:ok, deleted_sticker} ->
           remove_uploaded_file(deleted_sticker.image_path)
           Enum.each(deleted_sticker.extra_images || [], &remove_uploaded_file/1)
+          Enum.each(variant_images, &remove_uploaded_file/1)
 
           msg =
             if Sticker.merch_item?(deleted_sticker),
@@ -338,8 +356,10 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
 
           {:noreply,
            socket
+           |> cancel_modal_uploads()
            |> put_flash(:info, msg)
            |> assign(:active_admin_sticker, nil)
+           |> assign(:active_merch_orders, [])
            |> assign(:edit_sticker_form, nil)
            |> refresh_stickers()}
 
@@ -385,7 +405,9 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   def handle_event("cancel_edit_sticker", _params, socket) do
     {:noreply,
      socket
+     |> cancel_modal_uploads()
      |> assign(:active_admin_sticker, nil)
+     |> assign(:active_merch_orders, [])
      |> assign(:edit_sticker_form, nil)}
   end
 
@@ -569,6 +591,50 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     {:noreply, assign_new_merch_form(socket, params)}
   end
 
+  def handle_event("validate_merch_uploads", _params, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("admin_filter_merch", %{"filter" => filter}, socket) do
+    filtered =
+      filter_admin_merch_items(
+        socket.assigns.merch_items,
+        filter,
+        socket.assigns[:admin_merch_search] || ""
+      )
+
+    {:noreply,
+     socket
+     |> assign(:admin_merch_filter, filter)
+     |> assign(:filtered_merch_items, filtered)}
+  end
+
+  def handle_event("admin_search_merch", %{"query" => query}, socket) do
+    filtered =
+      filter_admin_merch_items(
+        socket.assigns.merch_items,
+        socket.assigns[:admin_merch_filter] || "all",
+        query
+      )
+
+    {:noreply,
+     socket
+     |> assign(:admin_merch_search, query)
+     |> assign(:filtered_merch_items, filtered)}
+  end
+
+  def handle_event("open_admin_image_preview", %{"src" => src} = params, socket) do
+    {:noreply,
+     assign(socket, :active_admin_image_preview, %{
+       src: src,
+       title: Map.get(params, "title", "")
+     })}
+  end
+
+  def handle_event("close_admin_image_preview", _params, socket) do
+    {:noreply, assign(socket, :active_admin_image_preview, nil)}
+  end
+
   def handle_event("cancel_merch_cover_upload", %{"ref" => ref}, socket) do
     {:noreply, cancel_upload(socket, :merch_cover_image, ref)}
   end
@@ -647,10 +713,15 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       if uploaded_files == [] do
         {:noreply, put_flash(socket, :error, "Sélectionne au moins une photo.")}
       else
-        if not sticker.unique_variants do
-          {:ok, _} =
-            Catalog.update_sticker(sticker, %{unique_variants: true, stock_quantity: nil})
-        end
+        sticker =
+          if not sticker.unique_variants do
+            {:ok, updated} =
+              Catalog.update_sticker(sticker, %{unique_variants: true, stock_quantity: nil})
+
+            updated
+          else
+            sticker
+          end
 
         case Catalog.create_variants_for_sticker(sticker, uploaded_files) do
           {:ok, created} ->
@@ -669,13 +740,92 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     end
   end
 
-  def handle_event("rename_variant", %{"variant_id" => raw_id, "label" => label}, socket) do
-    with {vid, ""} <- Integer.parse(raw_id),
-         variant when not is_nil(variant) <- Catalog.get_variant(vid),
-         {:ok, updated} <- Catalog.update_variant(variant, %{label: label}) do
+  def handle_event("cancel_extra_image_upload", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :new_extra_images, ref)}
+  end
+
+  def handle_event("add_merch_extra_images", %{"sticker_id" => raw_id}, socket) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %Sticker{} = sticker <- Catalog.get_sticker(sticker_id) do
+      uploaded_files =
+        consume_uploaded_entries(socket, :new_extra_images, fn %{path: path}, entry ->
+          ext = Path.extname(entry.client_name) |> String.downcase()
+          timestamp = System.system_time(:millisecond)
+          random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+          clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+          filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+          ImageOptimizer.save_uploaded_merch_image(path, filename)
+        end)
+
+      if uploaded_files == [] do
+        {:noreply, put_flash(socket, :error, "Sélectionne au moins une photo.")}
+      else
+        case Catalog.add_extra_images(sticker, uploaded_files) do
+          {:ok, _updated} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "#{length(uploaded_files)} photo(s) ajoutée(s) !")
+             |> refresh_stickers()}
+
+          {:error, _} ->
+            Enum.each(uploaded_files, &remove_uploaded_file/1)
+            {:noreply, put_flash(socket, :error, "Impossible d'ajouter ces photos.")}
+        end
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Article introuvable.")}
+    end
+  end
+
+  def handle_event(
+        "remove_merch_extra_image",
+        %{"sticker_id" => raw_id, "path" => path},
+        socket
+      ) do
+    with {sticker_id, ""} <- Integer.parse(raw_id),
+         %Sticker{} = sticker <- Catalog.get_sticker(sticker_id),
+         {:ok, _updated} <- Catalog.remove_extra_image(sticker, path) do
+      if path != sticker.image_path do
+        remove_uploaded_file(path)
+      end
+
       {:noreply,
        socket
-       |> put_flash(:info, "Tirage renommé en « #{updated.label} ».")
+       |> put_flash(:info, "Photo supplémentaire supprimée.")
+       |> refresh_stickers()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Impossible de supprimer cette photo.")}
+    end
+  end
+
+  def handle_event("move_variant", %{"variant_id" => raw_id, "dir" => dir}, socket)
+      when dir in ["up", "down"] do
+    direction = if dir == "up", do: :up, else: :down
+
+    with {vid, ""} <- Integer.parse(raw_id),
+         variant when not is_nil(variant) <- Catalog.get_variant(vid),
+         {:ok, _} <- Catalog.move_variant(variant, direction) do
+      {:noreply, refresh_stickers(socket)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Impossible de déplacer ce tirage.")}
+    end
+  end
+
+  def handle_event("rename_variant", %{"variant_id" => raw_id, "label" => label} = params, socket) do
+    attrs =
+      if Map.has_key?(params, "notes") do
+        %{label: label, notes: params["notes"]}
+      else
+        %{label: label}
+      end
+
+    with {vid, ""} <- Integer.parse(raw_id),
+         variant when not is_nil(variant) <- Catalog.get_variant(vid),
+         {:ok, updated} <- Catalog.update_variant(variant, attrs) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Tirage « #{updated.label} » mis à jour.")
        |> refresh_stickers()}
     else
       _ -> {:noreply, put_flash(socket, :error, "Impossible de renommer ce tirage.")}
@@ -701,7 +851,11 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     with {vid, ""} <- Integer.parse(raw_id),
          variant when not is_nil(variant) <- Catalog.get_variant(vid),
          {:ok, deleted} <- Catalog.delete_variant(variant) do
-      remove_uploaded_file(deleted.image_path)
+      parent = Catalog.get_sticker(deleted.sticker_id)
+
+      if is_nil(parent) or parent.image_path != deleted.image_path do
+        remove_uploaded_file(deleted.image_path)
+      end
 
       {:noreply,
        socket
@@ -713,51 +867,58 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   end
 
   def handle_event("save_merch", %{"new_merch" => params}, socket) do
-    cover_files =
-      consume_uploaded_entries(socket, :merch_cover_image, fn %{path: path}, entry ->
-        ext = Path.extname(entry.client_name) |> String.downcase()
-        timestamp = System.system_time(:millisecond)
-        random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
-        clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
-        filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
-
-        ImageOptimizer.save_uploaded_merch_image(path, filename)
-      end)
-
-    uploaded_files =
-      consume_uploaded_entries(socket, :merch_images, fn %{path: path}, entry ->
-        ext = Path.extname(entry.client_name) |> String.downcase()
-        timestamp = System.system_time(:millisecond)
-        random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
-        clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
-        filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
-
-        ImageOptimizer.save_uploaded_merch_image(path, filename)
-      end)
-
-    cover_image = List.first(cover_files)
-    main_image = cover_image || List.first(uploaded_files)
-
-    extra_images =
-      if cover_image do
-        uploaded_files
-      else
-        Enum.drop(uploaded_files, 1)
-      end
-
-    all_saved_files = cover_files ++ uploaded_files
-
     product_type =
       if params["product_type"] in ["art", "merch"], do: params["product_type"], else: "art"
+
+    unique_variants = params["unique_variants"] == "true"
+    pay_what_you_want = params["pay_what_you_want"] == "true"
+    has_cover_entry? = socket.assigns.uploads.merch_cover_image.entries != []
+    has_merch_entries? = socket.assigns.uploads.merch_images.entries != []
 
     with name when is_binary(name) and byte_size(name) > 0 <- String.trim(params["name"] || ""),
          {:ok, price_cents} <- parse_price_cents(params["price_euros"]),
          {:ok, unit_cost_cents} <- parse_optional_price_cents(params["unit_cost_euros"]),
          {:ok, min_price_cents} <- parse_optional_non_neg_price_cents(params["min_price_euros"]),
          {:ok, stock_qty} <- parse_optional_stock(params["stock_quantity"]),
-         true <- not is_nil(main_image) do
-      unique_variants = params["unique_variants"] == "true"
-      pay_what_you_want = params["pay_what_you_want"] == "true"
+         {:has_images, true} <-
+           {:has_images,
+            if(unique_variants,
+              do: has_merch_entries?,
+              else: has_cover_entry? or has_merch_entries?
+            )} do
+      cover_files =
+        consume_uploaded_entries(socket, :merch_cover_image, fn %{path: path}, entry ->
+          ext = Path.extname(entry.client_name) |> String.downcase()
+          timestamp = System.system_time(:millisecond)
+          random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+          clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+          filename = "merch_cover_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+          ImageOptimizer.save_uploaded_merch_image(path, filename)
+        end)
+
+      uploaded_files =
+        consume_uploaded_entries(socket, :merch_images, fn %{path: path}, entry ->
+          ext = Path.extname(entry.client_name) |> String.downcase()
+          timestamp = System.system_time(:millisecond)
+          random_suffix = Base.url_encode64(:crypto.strong_rand_bytes(6), padding: false)
+          clean_ext = if ext in ~w(.svg .png .jpg .jpeg .webp), do: ext, else: ".png"
+          filename = "merch_#{timestamp}_#{random_suffix}#{clean_ext}"
+
+          ImageOptimizer.save_uploaded_merch_image(path, filename)
+        end)
+
+      cover_image = List.first(cover_files)
+      main_image = cover_image || List.first(uploaded_files)
+
+      extra_images =
+        if cover_image do
+          uploaded_files
+        else
+          Enum.drop(uploaded_files, 1)
+        end
+
+      all_saved_files = cover_files ++ uploaded_files
 
       attrs = %{
         name: name,
@@ -805,25 +966,24 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
            |> assign_new_merch_form(params)}
       end
     else
-      false ->
-        Enum.each(all_saved_files, &remove_uploaded_file/1)
+      {:has_images, false} ->
+        msg =
+          if unique_variants,
+            do: "Ajoute au moins une photo dans « Photos des tirages uniques ».",
+            else: "Ajoute au moins une photo pour la pièce."
 
         {:noreply,
          socket
-         |> put_flash(:error, "Ajoute au moins une photo pour la pièce.")
+         |> put_flash(:error, msg)
          |> assign_new_merch_form(params)}
 
       {:error, reason} ->
-        Enum.each(all_saved_files, &remove_uploaded_file/1)
-
         {:noreply,
          socket
          |> put_flash(:error, reason)
          |> assign_new_merch_form(params)}
 
       _ ->
-        Enum.each(all_saved_files, &remove_uploaded_file/1)
-
         {:noreply,
          socket
          |> put_flash(:error, "Vérifie le nom et le prix de la pièce.")
@@ -995,7 +1155,10 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
   defp open_admin_sticker_modal(raw_id, socket) do
     with {sticker_id, ""} <- Integer.parse(raw_id),
          %{} = sticker <- Catalog.get_sticker(sticker_id) do
-      {:noreply, assign_admin_modal_sticker(socket, sticker)}
+      {:noreply,
+       socket
+       |> cancel_modal_uploads()
+       |> assign_admin_modal_sticker(sticker)}
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Sticker introuvable.")}
@@ -1035,9 +1198,37 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
       "tags" => Sticker.format_tags(sticker.tags || [])
     }
 
+    merch_orders =
+      if Sticker.merch_item?(sticker) do
+        Orders.list_orders_for_sticker(sticker.id)
+      else
+        []
+      end
+
     socket
     |> assign(:active_admin_sticker, sticker)
+    |> assign(:active_merch_orders, merch_orders)
     |> assign(:edit_sticker_form, to_form(edit_params, as: :edit_sticker))
+  end
+
+  defp cancel_modal_uploads(socket) do
+    uploads = Map.get(socket.assigns, :uploads, %{})
+
+    Enum.reduce(
+      [:edit_merch_cover_image, :new_variant_images, :new_extra_images],
+      socket,
+      fn name, acc ->
+        case Map.get(uploads, name) do
+          %{entries: entries} when is_list(entries) ->
+            Enum.reduce(entries, acc, fn entry, inner ->
+              cancel_upload(inner, name, entry.ref)
+            end)
+
+          _ ->
+            acc
+        end
+      end
+    )
   end
 
   defp refresh_stickers(socket) do
@@ -1053,19 +1244,62 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         socket.assigns.admin_sticker_search
       )
 
+    filtered_merch =
+      filter_admin_merch_items(
+        merch_items,
+        socket.assigns[:admin_merch_filter] || "all",
+        socket.assigns[:admin_merch_search] || ""
+      )
+
     active_sticker =
       case socket.assigns.active_admin_sticker do
         nil -> nil
         cur -> Enum.find(stickers ++ merch_items, &(&1.id == cur.id))
       end
 
+    active_merch_orders =
+      if active_sticker && Sticker.merch_item?(active_sticker) do
+        Orders.list_orders_for_sticker(active_sticker.id)
+      else
+        []
+      end
+
     socket
     |> assign(:stickers, stickers)
     |> assign(:merch_items, merch_items)
+    |> assign(:filtered_merch_items, filtered_merch)
     |> assign(:all_tags, all_tags)
     |> assign(:pending_custom_submissions, pending_custom_submissions)
     |> assign(:filtered_admin_stickers, filtered)
     |> assign(:active_admin_sticker, active_sticker)
+    |> assign(:active_merch_orders, active_merch_orders)
+  end
+
+  defp filter_admin_merch_items(items, filter, search_query) do
+    query =
+      search_query
+      |> to_string()
+      |> String.trim()
+      |> String.downcase()
+
+    Enum.filter(items, fn item ->
+      filter_ok =
+        case filter do
+          "art" -> item.product_type == "art"
+          "merch" -> item.product_type == "merch"
+          "preorder" -> item.preorder == true
+          "sold_out" -> Sticker.out_of_stock?(item)
+          _ -> true
+        end
+
+      search_ok =
+        query == "" or
+          String.contains?(String.downcase(item.name || ""), query) or
+          String.contains?(String.downcase(item.technique || ""), query) or
+          Enum.any?(item.tags || [], &String.contains?(String.downcase(&1), query))
+
+      filter_ok and search_ok
+    end)
   end
 
   def assign_new_sticker_form(socket, params) do

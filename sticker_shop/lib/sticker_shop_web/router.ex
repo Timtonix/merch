@@ -24,6 +24,7 @@ defmodule StickerShopWeb.Router do
     live "/", ShopLive, :landing
     live "/boutique", ShopLive, :index
     live "/galerie", ShopLive, :gallery
+    live "/galerie/:token", ShopLive, :shared_merch
     live "/creer", ShopLive, :customizer
     live "/s/:token", ShopLive, :shared_sticker
   end

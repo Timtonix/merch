@@ -9,6 +9,7 @@ defmodule StickerShop.Orders.OrderItem do
   schema "order_items" do
     field :quantity, :integer
     field :unit_price_cents, :integer
+    field :unit_cost_cents, :integer
     field :format, :string, default: "standard_6x6"
     field :width_mm, :integer, default: 60
     field :height_mm, :integer, default: 60
@@ -28,6 +29,7 @@ defmodule StickerShop.Orders.OrderItem do
     |> cast(attrs, [
       :quantity,
       :unit_price_cents,
+      :unit_cost_cents,
       :sticker_id,
       :variant_id,
       :variant_label,
@@ -46,6 +48,7 @@ defmodule StickerShop.Orders.OrderItem do
     ])
     |> validate_number(:quantity, greater_than: 0)
     |> validate_number(:unit_price_cents, greater_than_or_equal_to: 0)
+    |> validate_number(:unit_cost_cents, greater_than_or_equal_to: 0)
     |> assoc_constraint(:sticker)
     |> unique_constraint([:order_id, :sticker_id, :format])
   end

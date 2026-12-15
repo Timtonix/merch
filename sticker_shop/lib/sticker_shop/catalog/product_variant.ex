@@ -11,6 +11,7 @@ defmodule StickerShop.Catalog.ProductVariant do
     field :image_path, :string
     field :stock_quantity, :integer, default: 1
     field :position, :integer, default: 0
+    field :notes, :string
 
     belongs_to :sticker, StickerShop.Catalog.Sticker
 
@@ -20,11 +21,13 @@ defmodule StickerShop.Catalog.ProductVariant do
   @doc false
   def changeset(variant, attrs) do
     variant
-    |> cast(attrs, [:sticker_id, :label, :image_path, :stock_quantity, :position])
+    |> cast(attrs, [:sticker_id, :label, :image_path, :stock_quantity, :position, :notes])
     |> trim_label()
+    |> normalize_notes()
     |> validate_required([:label, :image_path])
     |> validate_length(:label, min: 1, max: 120)
     |> validate_length(:image_path, min: 1, max: 500)
+    |> validate_length(:notes, max: 240)
     |> validate_number(:stock_quantity, greater_than_or_equal_to: 0)
     |> validate_number(:position, greater_than_or_equal_to: 0)
   end
@@ -49,6 +52,17 @@ defmodule StickerShop.Catalog.ProductVariant do
     case get_field(changeset, :label) do
       label when is_binary(label) -> put_change(changeset, :label, String.trim(label))
       _ -> changeset
+    end
+  end
+
+  defp normalize_notes(changeset) do
+    case get_field(changeset, :notes) do
+      notes when is_binary(notes) ->
+        trimmed = String.trim(notes)
+        put_change(changeset, :notes, if(trimmed == "", do: nil, else: trimmed))
+
+      _ ->
+        changeset
     end
   end
 end

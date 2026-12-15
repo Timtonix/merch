@@ -13,6 +13,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     CatalogComponents,
     CatalogHandlers,
     MerchComponents,
+    MerchModalComponent,
     OrdersComponents,
     PromoHandlers,
     PromosComponents,
@@ -25,6 +26,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
   def mount(_params, _session, socket) do
     categories = Catalog.list_categories()
     stickers = Catalog.list_stickers()
+    merch_items = Catalog.list_merch_items()
     all_tags = Catalog.list_all_tags()
 
     socket =
@@ -41,12 +43,18 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:categories, categories)
       |> assign(:categories_by_slug, Map.new(categories, &{&1.slug, &1}))
       |> assign(:stickers, stickers)
-      |> assign(:merch_items, Catalog.list_merch_items())
+      |> assign(:merch_items, merch_items)
+      |> assign(:filtered_merch_items, merch_items)
+      |> assign(:admin_merch_filter, "all")
+      |> assign(:admin_merch_search, "")
       |> assign(:filtered_admin_stickers, stickers)
       |> assign(:admin_sticker_search, "")
       |> assign(:admin_sticker_category, "all")
       |> assign(:all_tags, all_tags)
       |> assign(:active_admin_sticker, nil)
+      |> assign(:active_merch_orders, [])
+      |> assign(:active_order_item_preview, nil)
+      |> assign(:active_admin_image_preview, nil)
       |> assign(:edit_sticker_form, nil)
       |> assign(:bonus_stickers, Catalog.list_bonus_stickers())
       |> assign(:pending_custom_submissions, CustomStickers.list_pending_publications())
@@ -84,6 +92,11 @@ defmodule StickerShopWeb.Admin.OrderLive do
         max_entries: 20,
         max_file_size: 15_000_000
       )
+      |> allow_upload(:new_extra_images,
+        accept: ~w(.svg .png .jpg .jpeg .webp),
+        max_entries: 15,
+        max_file_size: 15_000_000
+      )
       |> allow_upload(:bonus_image,
         accept: ~w(.svg .png .jpg .jpeg .webp),
         max_entries: 1,
@@ -111,6 +124,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
         "cancelled" -> :cancelled
         "unpaid" -> :unpaid
         "paid" -> :paid
+        "merch" -> :merch
+        "preorder" -> :preorder
         _ -> :pending
       end
 
@@ -263,13 +278,13 @@ defmodule StickerShopWeb.Admin.OrderLive do
   end
 
   def handle_event("mark_pending_printed", _params, socket) do
-    pending_orders = Orders.list_pending_orders()
+    pending_orders = Orders.list_pending_sticker_orders()
     ids = Enum.map(pending_orders, & &1.id)
 
     case ids do
       [] ->
         {:noreply,
-         put_flash(socket, :info, "Aucune commande en attente à marquer comme imprimée.")}
+         put_flash(socket, :info, "Aucune commande de stickers en attente d'impression.")}
 
       _ ->
         {count, _} = Orders.mark_orders_as_printed(ids)
@@ -282,6 +297,32 @@ defmodule StickerShopWeb.Admin.OrderLive do
          )
          |> refresh_all()}
     end
+  end
+
+  def handle_event(
+        "open_order_item_preview",
+        %{"order_id" => raw_oid, "item_id" => raw_iid},
+        socket
+      ) do
+    with {oid, ""} <- Integer.parse(raw_oid),
+         {iid, ""} <- Integer.parse(raw_iid),
+         order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == oid)),
+         item when not is_nil(item) <- Enum.find(order.order_items, &(&1.id == iid)) do
+      full_sticker = Catalog.get_sticker(item.sticker_id) || item.sticker
+
+      {:noreply,
+       assign(socket, :active_order_item_preview, %{
+         order: order,
+         item: item,
+         sticker: full_sticker
+       })}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_order_item_preview", _params, socket) do
+    {:noreply, assign(socket, :active_order_item_preview, nil)}
   end
 
   @catalog_events [
@@ -314,6 +355,11 @@ defmodule StickerShopWeb.Admin.OrderLive do
     "apply_edit_sticker_size_preset",
     "update_sticker",
     "validate_merch",
+    "validate_merch_uploads",
+    "admin_filter_merch",
+    "admin_search_merch",
+    "open_admin_image_preview",
+    "close_admin_image_preview",
     "cancel_merch_cover_upload",
     "cancel_edit_merch_cover_upload",
     "cancel_merch_upload",
@@ -321,9 +367,13 @@ defmodule StickerShopWeb.Admin.OrderLive do
     "update_merch_cover",
     "cancel_variant_upload",
     "add_merch_variants",
+    "move_variant",
     "rename_variant",
     "toggle_variant_sold",
     "delete_variant",
+    "cancel_extra_image_upload",
+    "add_merch_extra_images",
+    "remove_merch_extra_image",
     "cancel_upload",
     "detect_image_ratio",
     "validate_sticker",
@@ -361,6 +411,10 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:cancelled_orders_count, stats.cancelled_orders_count)
     |> assign(:unpaid_orders_count, stats.unpaid_orders_count)
     |> assign(:paid_orders_count, stats.paid_orders_count)
+    |> assign(:merch_orders_count, stats.merch_orders_count)
+    |> assign(:pending_merch_orders_count, stats.pending_merch_orders_count)
+    |> assign(:pending_sticker_orders_count, stats.pending_sticker_orders_count)
+    |> assign(:preorder_orders_count, stats.preorder_orders_count)
     |> assign(:payment_summary, stats.payment_summary)
     |> assign(:cost_summary, stats.cost_summary)
     |> assign(:pending_stickers_count, stats.pending_stickers_count)
@@ -382,6 +436,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
         :all -> []
         :unpaid -> [payment: :unpaid]
         :paid -> [payment: :paid]
+        :merch -> [type: :merch]
+        :preorder -> [type: :preorder]
         status when is_atom(status) -> [status: status]
       end
 

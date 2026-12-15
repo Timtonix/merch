@@ -1111,4 +1111,94 @@ defmodule StickerShopWeb.ShopLiveTest do
     view |> element("#modal-variant-btn-#{v1.id}") |> render_click()
     assert has_element?(view, "#modal-quick-add-btn")
   end
+
+  test "gallery search, sort, available-only filter, fullscreen lightbox, keyboard navigation, distinct cart variant DOM IDs, /galerie/:token OG tags, and live PubSub stock updates",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Alpha",
+        product_type: "art",
+        unit_price_cents: 1500,
+        unique_variants: true,
+        technique: "Linogravure",
+        image_path: "/images/insantifa.png"
+      })
+
+    {:ok, [v1, v2]} =
+      Catalog.create_variants_for_sticker(lino, [
+        "/images/insantifa.png",
+        "/images/hero_logo.png"
+      ])
+
+    {:ok, sold_out_poster} =
+      Catalog.create_sticker(%{
+        name: "Affiche Épuisée",
+        product_type: "art",
+        unit_price_cents: 2500,
+        stock_quantity: 0,
+        image_path: "/images/hero_logo.png"
+      })
+
+    # 1. /galerie pleine largeur quand panier vide + filtres recherche/dispo/tri
+    {:ok, view, _html} = live(conn, ~p"/galerie")
+    assert has_element?(view, "#merch-tile-#{lino.id}")
+    assert has_element?(view, "#merch-tile-#{sold_out_poster.id}")
+    refute has_element?(view, "#checkout-panel")
+
+    view |> element("#gallery-available-toggle") |> render_click()
+    assert has_element?(view, "#merch-tile-#{lino.id}")
+    refute has_element?(view, "#merch-tile-#{sold_out_poster.id}")
+
+    view
+    |> form("#gallery-search-form", query: "Alpha")
+    |> render_change()
+
+    assert has_element?(view, "#merch-tile-#{lino.id}")
+
+    view
+    |> form("#gallery-sort-form", sort: "price_asc")
+    |> render_change()
+
+    assert has_element?(view, "#merch-tile-#{lino.id}")
+
+    # 2. Ouverture fiche + Lightbox plein écran + ArrowRight navigue dans les tirages (pas dans les stickers)
+    view |> element("#merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(view, "#sticker-order-modal", "Tirage #1")
+
+    view |> element("#open-lightbox-btn") |> render_click()
+    assert has_element?(view, "#merch-lightbox-modal")
+
+    view
+    |> element("#sticker-order-modal")
+    |> render_keydown(%{"key" => "ArrowRight"})
+
+    assert has_element?(view, "#sticker-order-modal", "Tirage #2")
+    refute has_element?(view, "#sticker-price-#{phoenix.id}")
+
+    view
+    |> element("#sticker-order-modal")
+    |> render_keydown(%{"key" => "Escape"})
+
+    # Escape ferme d'abord la lightbox tout en gardant la fiche ouverte
+    refute has_element?(view, "#merch-lightbox-modal")
+    assert has_element?(view, "#sticker-order-modal")
+
+    # 3. Ajout de 2 tirages uniques différents -> 2 IDs DOM distincts dans le panier
+    view |> element("#modal-quick-add-btn") |> render_click()
+    view |> element("#modal-variant-btn-#{v1.id}") |> render_click()
+    view |> element("#modal-quick-add-btn") |> render_click()
+
+    assert has_element?(view, "#cart-line-#{lino.id}-variant_#{v1.id}")
+    assert has_element?(view, "#cart-line-#{lino.id}-variant_#{v2.id}")
+    assert has_element?(view, "#cart-count", "2")
+
+    # 4. Mise à jour temps réel via PubSub quand v1 est vendu ailleurs
+    {:ok, _} = Catalog.toggle_variant_sold(v1)
+    assert has_element?(view, "#modal-variant-btn-#{v1.id}", "Vendu")
+
+    # 5. Lien direct /galerie/:token avec balises OpenGraph
+    html = conn |> get(~p"/galerie/#{lino.share_token}") |> html_response(200)
+    assert html =~ ~s(property="og:title" content="Lino Alpha")
+    assert html =~ ~s(property="og:image")
+  end
 end

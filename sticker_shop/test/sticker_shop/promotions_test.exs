@@ -145,5 +145,34 @@ defmodule StickerShop.PromotionsTest do
       assert eval_bad.discount_cents == 350
       assert eval_bad.total_cents == 850
     end
+
+    test "scope_type 'all' promotions exclude art and merch items" do
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Affiche Art",
+          product_type: "art",
+          unit_price_cents: 2000,
+          image_path: "/images/insantifa.png"
+        })
+
+      {:ok, promo} =
+        Promotions.create_promotion(%{
+          name: "Promo Stickers Boutique",
+          auto_apply: true,
+          scope_type: "all",
+          tiers: [%{"min_qty" => 1, "discount_percent" => 50}]
+        })
+
+      refute Promotion.applies_to_sticker?(promo, lino)
+
+      eval =
+        Promotions.evaluate_cart(
+          [%{sticker: lino, quantity: 1, unit_price_cents: 2000}],
+          [promo]
+        )
+
+      assert eval.discount_cents == 0
+      assert eval.total_cents == 2000
+    end
   end
 end

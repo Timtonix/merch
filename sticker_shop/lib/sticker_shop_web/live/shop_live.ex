@@ -21,6 +21,10 @@ defmodule StickerShopWeb.ShopLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(StickerShop.PubSub, "catalog:updates")
+    end
+
     categories = Catalog.list_categories()
     categories_by_slug = Map.new(categories, &{&1.slug, &1})
 
@@ -49,8 +53,17 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:all_stickers, all_stickers)
       |> assign(:all_merch, all_merch)
       |> assign(:gallery_filter, "all")
+      |> assign(:gallery_search, "")
+      |> assign(:gallery_available_only, false)
+      |> assign(:gallery_sort, "recent")
+      |> assign(:gallery_counts, compute_gallery_counts(all_merch))
       |> assign(:filtered_merch, all_merch)
       |> assign(:active_photo_index, 0)
+      |> assign(:lightbox_open, false)
+      |> assign(:free_price_error, nil)
+      |> assign(:og_title, nil)
+      |> assign(:og_description, nil)
+      |> assign(:og_image, nil)
       |> assign(:stickers_by_id, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
       |> assign(:active_promotions, active_promotions)
       |> assign(:formats, Formats.all())
@@ -104,13 +117,38 @@ defmodule StickerShopWeb.ShopLive do
 
     case socket.assigns.live_action do
       :landing ->
-        {:noreply, assign(socket, :page_title, "Stickers, Linos & Merch · Timtomerch")}
+        {:noreply,
+         socket
+         |> assign(:page_title, "Stickers, Linos & Merch")
+         |> clear_og_tags()}
 
       :gallery ->
-        {:noreply, assign(socket, :page_title, "Galerie & Merch · Timtomerch")}
+        {:noreply,
+         socket
+         |> assign(:page_title, "Galerie & Merch")
+         |> clear_og_tags()}
 
       :customizer ->
-        {:noreply, assign(socket, :page_title, "Créer mon sticker rond")}
+        {:noreply,
+         socket
+         |> assign(:page_title, "Créer mon sticker rond")
+         |> clear_og_tags()}
+
+      :shared_merch ->
+        token = Map.get(params, "token")
+
+        case Catalog.get_active_sticker_by_share_token(token) do
+          %{} = sticker ->
+            open_shared_catalog_sticker(socket, sticker)
+
+          nil ->
+            {:noreply,
+             socket
+             |> assign(:page_title, "Galerie & Merch")
+             |> clear_og_tags()
+             |> put_flash(:error, "Cette pièce est introuvable.")
+             |> push_patch(to: ~p"/galerie")}
+        end
 
       :shared_sticker ->
         token = Map.get(params, "token")
@@ -193,13 +231,48 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("filter_gallery", %{"filter" => filter}, socket)
-      when filter in ["all", "art", "merch", "preorder"] do
-    filtered_merch = filter_merch_items(socket.assigns.all_merch, filter)
+      when filter in ["all", "art", "merch", "preorder", "pwyw"] do
+    {:noreply, apply_gallery_filters(socket, filter: filter)}
+  end
 
+  def handle_event("search_gallery", %{"query" => query}, socket) do
+    {:noreply, apply_gallery_filters(socket, search: query)}
+  end
+
+  def handle_event("clear_gallery_search", _params, socket) do
+    {:noreply, apply_gallery_filters(socket, search: "")}
+  end
+
+  def handle_event("toggle_gallery_available", _params, socket) do
     {:noreply,
-     socket
-     |> assign(:gallery_filter, filter)
-     |> assign(:filtered_merch, filtered_merch)}
+     apply_gallery_filters(socket, available_only: not socket.assigns.gallery_available_only)}
+  end
+
+  def handle_event("sort_gallery", %{"sort" => sort}, socket)
+      when sort in ["recent", "price_asc", "price_desc"] do
+    {:noreply, apply_gallery_filters(socket, sort: sort)}
+  end
+
+  def handle_event("reset_gallery_filters", _params, socket) do
+    {:noreply,
+     apply_gallery_filters(socket,
+       filter: "all",
+       search: "",
+       available_only: false,
+       sort: "recent"
+     )}
+  end
+
+  def handle_event("toggle_lightbox", _params, socket) do
+    {:noreply, assign(socket, :lightbox_open, not socket.assigns.lightbox_open)}
+  end
+
+  def handle_event("close_lightbox", _params, socket) do
+    {:noreply, assign(socket, :lightbox_open, false)}
+  end
+
+  def handle_event("step_merch_media", %{"dir" => dir}, socket) when dir in ["prev", "next"] do
+    {:noreply, step_merch_media(socket, dir)}
   end
 
   def handle_event("select_modal_photo", %{"index" => raw_idx}, socket) do
@@ -210,13 +283,19 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("select_variant", %{"variant_id" => "cover"}, socket) do
-    {:noreply, assign(socket, :active_variant_id, :cover)}
+    {:noreply,
+     socket
+     |> assign(:active_variant_id, :cover)
+     |> assign(:free_price_error, nil)}
   end
 
   def handle_event("select_variant", %{"variant_id" => raw_vid}, socket) do
     case Integer.parse(to_string(raw_vid)) do
       {vid, ""} when vid > 0 ->
-        {:noreply, assign(socket, :active_variant_id, vid)}
+        {:noreply,
+         socket
+         |> assign(:active_variant_id, vid)
+         |> assign(:free_price_error, nil)}
 
       _ ->
         {:noreply, socket}
@@ -227,7 +306,10 @@ defmodule StickerShopWeb.ShopLive do
     with {id, ""} <- Integer.parse(to_string(raw_id)),
          {cents, ""} <- Integer.parse(to_string(raw_cents)),
          %Sticker{} = sticker <- Map.get(socket.assigns.stickers_by_id, id) do
-      {:noreply, apply_free_price_choice(socket, sticker, cents)}
+      {:noreply,
+       socket
+       |> assign(:free_price_error, nil)
+       |> apply_free_price_choice(sticker, cents)}
     else
       _ -> {:noreply, socket}
     end
@@ -237,7 +319,21 @@ defmodule StickerShopWeb.ShopLive do
     with {id, ""} <- Integer.parse(to_string(raw_id)),
          %Sticker{} = sticker <- Map.get(socket.assigns.stickers_by_id, id),
          {:ok, cents} <- parse_free_price_cents(raw_str) do
-      {:noreply, apply_free_price_choice(socket, sticker, cents)}
+      min_c = Sticker.effective_min_price_cents(sticker)
+
+      if cents < min_c do
+        {:noreply,
+         assign(
+           socket,
+           :free_price_error,
+           "Minimum : #{Catalog.format_price_cents(min_c)}"
+         )}
+      else
+        {:noreply,
+         socket
+         |> assign(:free_price_error, nil)
+         |> apply_free_price_choice(sticker, cents)}
+      end
     else
       _ -> {:noreply, socket}
     end
@@ -269,15 +365,27 @@ defmodule StickerShopWeb.ShopLive do
   end
 
   def handle_event("modal_keydown", %{"key" => "Escape"}, socket) do
-    {:noreply, close_active_sticker(socket)}
+    if socket.assigns.lightbox_open do
+      {:noreply, assign(socket, :lightbox_open, false)}
+    else
+      {:noreply, close_active_sticker(socket)}
+    end
   end
 
   def handle_event("modal_keydown", %{"key" => "ArrowLeft"}, socket) do
-    {:noreply, step_active_sticker(socket, "prev")}
+    if socket.assigns.active_sticker && Sticker.merch_item?(socket.assigns.active_sticker) do
+      {:noreply, step_merch_media(socket, "prev")}
+    else
+      {:noreply, step_active_sticker(socket, "prev")}
+    end
   end
 
   def handle_event("modal_keydown", %{"key" => "ArrowRight"}, socket) do
-    {:noreply, step_active_sticker(socket, "next")}
+    if socket.assigns.active_sticker && Sticker.merch_item?(socket.assigns.active_sticker) do
+      {:noreply, step_merch_media(socket, "next")}
+    else
+      {:noreply, step_active_sticker(socket, "next")}
+    end
   end
 
   def handle_event("modal_keydown", _params, socket) do
@@ -510,6 +618,36 @@ defmodule StickerShopWeb.ShopLive do
      |> assign(:mobile_cart_open, false)}
   end
 
+  @impl true
+  def handle_info(:catalog_updated, socket) do
+    all_stickers = Catalog.list_active_stickers()
+    all_merch = Catalog.list_active_merch_items()
+
+    custom_map =
+      socket.assigns.my_custom_stickers
+      |> Enum.filter(& &1.sticker)
+      |> Map.new(&{&1.sticker.id, &1.sticker})
+
+    stickers_by_id = Map.merge(custom_map, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
+
+    active_sticker =
+      case socket.assigns.active_sticker do
+        nil -> nil
+        cur -> Map.get(stickers_by_id, cur.id) || cur
+      end
+
+    {:noreply,
+     socket
+     |> assign(:all_stickers, all_stickers)
+     |> assign(:all_merch, all_merch)
+     |> assign(:gallery_counts, compute_gallery_counts(all_merch))
+     |> assign(:stickers_by_id, stickers_by_id)
+     |> assign(:active_sticker, active_sticker)
+     |> apply_gallery_filters([])}
+  end
+
+  def handle_info(_msg, socket), do: {:noreply, socket}
+
   defp do_unlock_category(pwd, socket) do
     target_cat =
       socket.assigns.pending_unlock_category ||
@@ -590,14 +728,18 @@ defmodule StickerShopWeb.ShopLive do
     prev_sticker = socket.assigns.active_sticker
 
     socket =
-      assign(socket,
+      socket
+      |> assign(
         active_sticker: nil,
         active_custom_sticker: nil,
         active_variant_id: nil,
-        active_photo_index: 0
+        active_photo_index: 0,
+        lightbox_open: false,
+        free_price_error: nil
       )
+      |> clear_og_tags()
 
-    if socket.assigns.live_action == :shared_sticker do
+    if socket.assigns.live_action in [:shared_sticker, :shared_merch] do
       target =
         if prev_sticker && Sticker.merch_item?(prev_sticker),
           do: ~p"/galerie",
@@ -612,7 +754,8 @@ defmodule StickerShopWeb.ShopLive do
   defp open_shared_catalog_sticker(socket, sticker) do
     cat = Map.get(socket.assigns.categories_by_slug, sticker.category)
 
-    if cat && Category.protected?(cat) && cat.slug not in socket.assigns.unlocked_categories do
+    if (not Sticker.merch_item?(sticker) and cat) && Category.protected?(cat) &&
+         cat.slug not in socket.assigns.unlocked_categories do
       {:noreply,
        socket
        |> assign(:active_sticker, nil)
@@ -623,6 +766,19 @@ defmodule StickerShopWeb.ShopLive do
        |> assign(:page_title, "Catégorie #{cat.name} protégée · Stickers")}
     else
       first_variant = active_variant_for_sticker(sticker, nil)
+      og_image = StickerShopWeb.Endpoint.url() <> sticker.image_path
+
+      og_desc =
+        cond do
+          is_binary(sticker.description) and String.trim(sticker.description) != "" ->
+            String.slice(String.trim(sticker.description), 0, 160)
+
+          is_binary(sticker.technique) and String.trim(sticker.technique) != "" ->
+            "#{sticker.technique} · #{Catalog.format_price_cents(sticker.unit_price_cents)}"
+
+          true ->
+            "#{Sticker.product_type_label(sticker.product_type)} · #{Catalog.format_price_cents(sticker.unit_price_cents)}"
+        end
 
       {:noreply,
        socket
@@ -632,8 +788,13 @@ defmodule StickerShopWeb.ShopLive do
        |> assign(:active_variant_id, first_variant && first_variant.id)
        |> assign(:pending_shared_sticker, nil)
        |> assign(:active_photo_index, 0)
+       |> assign(:lightbox_open, false)
+       |> assign(:free_price_error, nil)
        |> assign(:preview_scale_mode, "hd")
-       |> assign(:page_title, "#{sticker.name} · Sticker")}
+       |> assign(:og_title, sticker.name)
+       |> assign(:og_description, og_desc)
+       |> assign(:og_image, og_image)
+       |> assign(:page_title, sticker.name)}
     end
   end
 
@@ -663,11 +824,80 @@ defmodule StickerShopWeb.ShopLive do
          |> assign(:active_custom_sticker, custom)
          |> assign(:active_variant_id, first_variant && first_variant.id)
          |> assign(:active_photo_index, 0)
+         |> assign(:lightbox_open, false)
+         |> assign(:free_price_error, nil)
          |> assign(:preview_scale_mode, "hd")}
 
       _ ->
         {:noreply, socket}
     end
+  end
+
+  defp step_merch_media(socket, dir) do
+    sticker = socket.assigns.active_sticker
+    step = if dir == "prev", do: -1, else: 1
+
+    cond do
+      is_nil(sticker) ->
+        socket
+
+      Sticker.has_variants?(sticker) ->
+        variant_keys =
+          if(Sticker.has_distinct_cover?(sticker), do: [:cover], else: []) ++
+            Enum.map(sticker.variants, & &1.id)
+
+        if length(variant_keys) <= 1 do
+          socket
+        else
+          cur_key = socket.assigns.active_variant_id
+          idx = Enum.find_index(variant_keys, &(&1 == cur_key)) || 0
+          next_key = Enum.at(variant_keys, Integer.mod(idx + step, length(variant_keys)))
+          assign(socket, :active_variant_id, next_key)
+        end
+
+      length(Sticker.all_images(sticker)) > 1 ->
+        imgs = Sticker.all_images(sticker)
+        idx = socket.assigns.active_photo_index || 0
+        next_idx = Integer.mod(idx + step, length(imgs))
+        assign(socket, :active_photo_index, next_idx)
+
+      length(socket.assigns.filtered_merch) > 1 ->
+        items = socket.assigns.filtered_merch
+        idx = Enum.find_index(items, &(&1.id == sticker.id)) || 0
+        next_item = Enum.at(items, Integer.mod(idx + step, length(items)))
+
+        socket
+        |> assign(:active_sticker, next_item)
+        |> assign(:active_photo_index, 0)
+        |> assign(:free_price_error, nil)
+
+      true ->
+        socket
+    end
+  end
+
+  defp apply_gallery_filters(socket, opts) do
+    filter = Keyword.get(opts, :filter, socket.assigns.gallery_filter)
+    search = Keyword.get(opts, :search, socket.assigns.gallery_search)
+    available_only = Keyword.get(opts, :available_only, socket.assigns.gallery_available_only)
+    sort = Keyword.get(opts, :sort, socket.assigns.gallery_sort)
+
+    filtered =
+      filter_merch_items(socket.assigns.all_merch, filter, search, available_only, sort)
+
+    socket
+    |> assign(:gallery_filter, filter)
+    |> assign(:gallery_search, search)
+    |> assign(:gallery_available_only, available_only)
+    |> assign(:gallery_sort, sort)
+    |> assign(:filtered_merch, filtered)
+  end
+
+  defp clear_og_tags(socket) do
+    socket
+    |> assign(:og_title, nil)
+    |> assign(:og_description, nil)
+    |> assign(:og_image, nil)
   end
 
   defp step_active_sticker(socket, dir) do
@@ -701,9 +931,13 @@ defmodule StickerShopWeb.ShopLive do
       end
 
     custom_prices =
-      socket.assigns.custom_prices
-      |> Map.put(sticker.id, clamped)
-      |> Map.put({sticker.id, fmt_id}, clamped)
+      if Sticker.has_variants?(sticker) do
+        Map.put(socket.assigns.custom_prices, {sticker.id, fmt_id}, clamped)
+      else
+        socket.assigns.custom_prices
+        |> Map.put(sticker.id, clamped)
+        |> Map.put({sticker.id, fmt_id}, clamped)
+      end
 
     raw_lines =
       cart_lines(socket.assigns.stickers_by_id, socket.assigns.quantities, custom_prices)

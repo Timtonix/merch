@@ -847,4 +847,133 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
       end)
     end)
   end
+
+  test "merch modal hides sticker categories/dimensions, allows adding variants & cover on existing item, reordering, notes, and extra images",
+       %{conn: conn} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Éditable",
+        product_type: "art",
+        unit_price_cents: 1500,
+        unique_variants: true,
+        image_path: "/images/insantifa.png"
+      })
+
+    {:ok, [v1]} = Catalog.create_variants_for_sticker(lino, ["/images/insantifa.png"])
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin?tab=merch")
+
+    view |> element("#admin-merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(view, "#admin-sticker-modal")
+
+    # Ne doit PAS afficher les catégories stickers, 200x200 mm, Auto-ratio ou Taille unique
+    refute has_element?(view, "#sticker-#{lino.id}-cat-general")
+    refute has_element?(view, "#auto-ratio-sticker-#{lino.id}")
+    refute render(view) =~ "200×200 mm"
+    refute render(view) =~ "Taille unique uniquement"
+
+    # Ajout d'un nouveau tirage sur l'item existant (#add-merch-variants-form avec phx-change)
+    new_variant =
+      file_input(view, "#add-merch-variants-form", :new_variant_images, [
+        %{name: "tirage_2.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    render_upload(new_variant, "tirage_2.png")
+    assert has_element?(view, "#submit-new-variants-btn")
+
+    view |> element("#add-merch-variants-form") |> render_submit()
+    reloaded = Catalog.get_sticker!(lino.id)
+    assert length(reloaded.variants) == 2
+    [_, v2] = reloaded.variants
+    assert v2.label == "Tirage #2"
+
+    # Mise à jour de la photo de couverture (#update-merch-cover-form)
+    cover =
+      file_input(view, "#update-merch-cover-form", :edit_merch_cover_image, [
+        %{name: "new_cover.png", content: @valid_png_binary, type: "image/png"}
+      ])
+
+    render_upload(cover, "new_cover.png")
+    assert has_element?(view, "#submit-merch-cover-btn")
+    view |> element("#update-merch-cover-form") |> render_submit()
+    assert String.contains?(Catalog.get_sticker!(lino.id).image_path, "merch_cover_")
+
+    # Sauvegarde d'une note sur v1 + réordonnancement
+    view
+    |> form("#rename-variant-form-#{v1.id}", label: "Tirage #1", notes: "Papier coton 300g")
+    |> render_submit()
+
+    assert Catalog.get_variant!(v1.id).notes == "Papier coton 300g"
+
+    view |> element("#move-variant-up-#{v2.id}") |> render_click()
+    updated = Catalog.get_sticker!(lino.id)
+    assert hd(updated.variants).id == v2.id
+
+    on_exit(fn ->
+      StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(updated.image_path)
+
+      Enum.each(updated.variants, fn v ->
+        StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(v.image_path)
+      end)
+    end)
+  end
+
+  test "orders tab filters merch & preorders, opens HD variant preview & series comparison, and skips pure-merch orders in A4 batch print",
+       %{conn: conn, order1: order1} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Série Commande",
+        product_type: "art",
+        unit_price_cents: 1800,
+        unique_variants: true,
+        preorder: true,
+        image_path: "/images/insantifa.png"
+      })
+
+    {:ok, [v1, v2]} =
+      Catalog.create_variants_for_sticker(lino, [
+        "/images/insantifa.png",
+        "/images/hero_logo.png"
+      ])
+
+    {:ok, merch_order} =
+      Orders.create_order(
+        %{customer_name: "Camille Art", customer_email: "camille@example.com"},
+        [%{sticker_id: lino.id, variant_id: v2.id, quantity: 1}]
+      )
+
+    [merch_item] = merch_order.order_items
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    # Filtre Galerie & Merch
+    view |> element("#filter-status-merch") |> render_click()
+    assert has_element?(view, "#order-card-#{merch_order.id}")
+    refute has_element?(view, "#order-card-#{order1.id}")
+
+    # Commande pure merch : bouton "Marquer prête" + pas de lien PDF A4
+    assert has_element?(view, "#mark-printed-#{merch_order.id}", "Marquer prête")
+    assert has_element?(view, "#mark-fulfilled-direct-#{merch_order.id}")
+    refute has_element?(view, "#download-order-#{merch_order.id}-pdf-btn")
+
+    # Clic sur la vignette -> modale d'aperçu HD + comparaison de série
+    view |> element("#preview-order-item-#{merch_item.id}") |> render_click()
+    assert has_element?(view, "#admin-order-item-preview-modal", "Tirage #2")
+    assert has_element?(view, "#order-item-series-comparison", "← COMMANDÉ")
+    assert has_element?(view, "#order-item-series-comparison", v1.label)
+
+    view |> element("#close-order-item-preview-btn") |> render_click()
+    refute has_element?(view, "#admin-order-item-preview-modal")
+
+    # Filtre Préventes
+    view |> element("#filter-status-preorder") |> render_click()
+    assert has_element?(view, "#order-card-#{merch_order.id}")
+
+    # Tout marquer imprimé (planche A4) ne doit pas marquer la commande pure merch
+    view |> element("#mark-all-printed-btn") |> render_click()
+    assert Orders.get_order!(order1.id).status == :printed
+    assert Orders.get_order!(merch_order.id).status == :pending
+  end
 end

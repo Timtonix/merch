@@ -11,10 +11,12 @@ defmodule StickerShop.Orders.OrderNotifier do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Formats
   alias StickerShop.Mailer
+  alias StickerShop.Orders
   alias StickerShop.Orders.Order
   alias StickerShop.Repo
 
   @default_pickup_instructions "Tes stickers sont prêts à l'atelier ! Contacte-moi ou passe me voir pour les récupérer."
+  @default_merch_pickup_instructions "Ta commande est prête à l'atelier ! Contacte-moi ou passe me voir pour la récupérer."
 
   @doc """
   Retourne les informations configurées pour le paiement et la récupération.
@@ -50,17 +52,25 @@ defmodule StickerShop.Orders.OrderNotifier do
   Envoie l'email automatique de récapitulatif de commande avec les moyens de paiement possibles.
   """
   def deliver_order_confirmation(%Order{} = order) do
-    order = Repo.preload(order, order_items: :sticker)
+    order = Repo.preload(order, order_items: [:sticker, :variant])
     info = config_info()
+    content_type = Orders.order_content_type(order)
+
+    subject_str =
+      case content_type do
+        :merch_only -> "Récapitulatif de ta commande ##{order.id} · Galerie & Merch"
+        :mixed -> "Récapitulatif de ta commande ##{order.id} · Timtomerch"
+        _ -> "Récapitulatif de ta commande ##{order.id} · Stickers"
+      end
 
     email =
       new()
       |> to({order.customer_name, order.customer_email})
       |> from({info.from_name, info.from_email})
       |> maybe_put_reply_to(info.reply_to)
-      |> subject("Récapitulatif de ta commande ##{order.id} · Stickers")
-      |> html_body(confirmation_html(order, info))
-      |> text_body(confirmation_text(order, info))
+      |> subject(subject_str)
+      |> html_body(confirmation_html(order, info, content_type))
+      |> text_body(confirmation_text(order, info, content_type))
 
     deliver_safely(email, "confirmation commande ##{order.id}")
   end
@@ -69,17 +79,24 @@ defmodule StickerShop.Orders.OrderNotifier do
   Envoie l'email automatique lorsque les stickers de la commande ont été imprimés.
   """
   def deliver_order_printed(%Order{} = order) do
-    order = Repo.preload(order, order_items: :sticker)
+    order = Repo.preload(order, order_items: [:sticker, :variant])
     info = config_info()
+    content_type = Orders.order_content_type(order)
+
+    subject_str =
+      case content_type do
+        :stickers_only -> "Tes stickers sont imprimés ! (Commande ##{order.id})"
+        _ -> "Ta commande est prête ! (Commande ##{order.id})"
+      end
 
     email =
       new()
       |> to({order.customer_name, order.customer_email})
       |> from({info.from_name, info.from_email})
       |> maybe_put_reply_to(info.reply_to)
-      |> subject("Tes stickers sont imprimés ! (Commande ##{order.id})")
-      |> html_body(printed_html(order, info))
-      |> text_body(printed_text(order, info))
+      |> subject(subject_str)
+      |> html_body(printed_html(order, info, content_type))
+      |> text_body(printed_text(order, info, content_type))
 
     deliver_safely(email, "impression commande ##{order.id}")
   end
@@ -126,9 +143,36 @@ defmodule StickerShop.Orders.OrderNotifier do
       {:error, {kind, reason}}
   end
 
-  defp confirmation_html(order, info) do
+  defp confirmation_html(order, info, content_type) do
     total_formatted = Catalog.format_price_cents(order.total_cents)
     items_html = render_items_rows_html(order.order_items)
+
+    {brand_header, item_col_label, cash_detail, footer_line} =
+      case content_type do
+        :merch_only ->
+          {
+            "Atelier Timtomerch · Confirmation",
+            "Article & Détails",
+            "directement lors de la remise en main propre.",
+            "Tu recevras un nouveau mail dès que ta commande sera prête à être récupérée !"
+          }
+
+        :mixed ->
+          {
+            "Atelier Timtomerch · Confirmation",
+            "Article & Détails",
+            "directement lors de la remise en main propre.",
+            "Tu recevras un nouveau mail dès que tes stickers seront imprimés et ta commande prête !"
+          }
+
+        _ ->
+          {
+            "Atelier Stickers · Confirmation",
+            "Sticker & Format",
+            "directement lors de la remise en main propre des stickers.",
+            "🖨️ Tu recevras un nouveau mail dès que tes stickers auront été imprimés et seront prêts à être récupérés !"
+          }
+      end
 
     wero_detail =
       if is_binary(info.wero_phone) and String.trim(info.wero_phone) != "" do
@@ -159,7 +203,7 @@ defmodule StickerShop.Orders.OrderNotifier do
       <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e4e4e7;">
         <div style="background-color: #18181b; color: #ffffff; padding: 24px 28px;">
           <p style="margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em; color: #a1a1aa;">
-            Atelier Stickers · Confirmation
+            #{brand_header}
           </p>
           <h1 style="margin: 6px 0 0 0; font-size: 22px; font-weight: 700;">
             Merci #{escape_html(order.customer_name)} !
@@ -177,7 +221,7 @@ defmodule StickerShop.Orders.OrderNotifier do
           <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
             <thead>
               <tr style="border-bottom: 1px solid #e4e4e7; text-align: left; color: #71717a; font-size: 12px;">
-                <th style="padding: 8px 0;">Sticker & Format</th>
+                <th style="padding: 8px 0;">#{item_col_label}</th>
                 <th style="padding: 8px 8px; text-align: center;">Qté</th>
                 <th style="padding: 8px 0; text-align: right;">Total</th>
               </tr>
@@ -204,14 +248,14 @@ defmodule StickerShop.Orders.OrderNotifier do
               Pour régler ta commande de <strong>#{total_formatted}</strong>, tu peux utiliser l'un des moyens suivants (n'oublie pas d'indiquer <strong>Commande ##{order.id}</strong>) :
             </p>
             <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #27272a; line-height: 1.7;">
-              <li><strong>Espèces (Cash) :</strong> directement lors de la remise en main propre des stickers.</li>
+              <li><strong>Espèces (Cash) :</strong> #{cash_detail}</li>
               <li><strong>Wero :</strong> paiement mobile instantané #{wero_detail}.</li>
               <li><strong>Virement bancaire (RIB) :</strong> sur demande — je t'envoie mon RIB directement (il suffit de répondre à ce mail ou de me le demander).</li>
             </ul>
           </div>
 
           <p style="margin: 20px 0 0 0; font-size: 13px; color: #71717a; line-height: 1.5;">
-            🖨️ Tu recevras un nouveau mail dès que tes stickers auront été imprimés et seront prêts à être récupérés !
+            #{footer_line}
           </p>
         </div>
       </div>
@@ -220,9 +264,26 @@ defmodule StickerShop.Orders.OrderNotifier do
     """
   end
 
-  defp confirmation_text(order, info) do
+  defp confirmation_text(order, info, content_type) do
     total_formatted = Catalog.format_price_cents(order.total_cents)
     items_text = render_items_text(order.order_items)
+
+    cash_line =
+      if content_type == :stickers_only,
+        do: "directement lors de la remise en main propre des stickers.",
+        else: "directement lors de la remise en main propre."
+
+    ready_line =
+      case content_type do
+        :merch_only ->
+          "Tu recevras un second email dès que ta commande sera prête !"
+
+        :mixed ->
+          "Tu recevras un second email dès que tes stickers seront imprimés et ta commande prête !"
+
+        _ ->
+          "Tu recevras un second email dès que tes stickers seront imprimés !"
+      end
 
     wero_detail =
       if is_binary(info.wero_phone) and String.trim(info.wero_phone) != "" do
@@ -250,17 +311,41 @@ defmodule StickerShop.Orders.OrderNotifier do
     #{discount_rows_text(order)}TOTAL À RÉGLER : #{total_formatted}
     #{notes_text}
     MOYENS DE PAIEMENT POSSIBLES :
-    - Espèces (Cash) : directement lors de la remise en main propre des stickers.
+    - Espèces (Cash) : #{cash_line}
     - Wero : paiement mobile instantané#{wero_detail} (indique "Commande ##{order.id}").
     - Virement bancaire (RIB) : sur demande, je t'envoie mon RIB moi-même (réponds simplement à ce mail).
 
-    Tu recevras un second email dès que tes stickers seront imprimés !
+    #{ready_line}
     """
   end
 
-  defp printed_html(order, info) do
+  defp printed_html(order, info, content_type) do
     total_formatted = Catalog.format_price_cents(order.total_cents)
     items_html = render_items_rows_html(order.order_items)
+
+    {brand_header, hero_title, item_col_label, pickup_text} =
+      case content_type do
+        :stickers_only ->
+          {
+            "Atelier Stickers · Impression terminée",
+            "Tes stickers sont imprimés ! 🎉",
+            "Sticker & Format",
+            info.pickup_instructions
+          }
+
+        _ ->
+          pickup =
+            if info.pickup_instructions == @default_pickup_instructions,
+              do: @default_merch_pickup_instructions,
+              else: info.pickup_instructions
+
+          {
+            "Atelier Timtomerch · Commande prête",
+            "Ta commande est prête ! 🎉",
+            "Article & Détails",
+            pickup
+          }
+      end
 
     wero_detail =
       if is_binary(info.wero_phone) and String.trim(info.wero_phone) != "" do
@@ -274,16 +359,16 @@ defmodule StickerShop.Orders.OrderNotifier do
     <html lang="fr">
     <head>
       <meta charset="utf-8">
-      <title>Tes stickers sont imprimés ! Commande ##{order.id}</title>
+      <title>#{hero_title} Commande ##{order.id}</title>
     </head>
     <body style="margin: 0; padding: 24px 12px; background-color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #18181b;">
       <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e4e4e7;">
         <div style="background-color: #065f46; color: #ffffff; padding: 24px 28px;">
           <p style="margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em; color: #a7f3d0;">
-            Atelier Stickers · Impression terminée
+            #{brand_header}
           </p>
           <h1 style="margin: 6px 0 0 0; font-size: 22px; font-weight: 700;">
-            Tes stickers sont imprimés ! 🎉
+            #{hero_title}
           </h1>
           <p style="margin: 6px 0 0 0; font-size: 14px; color: #d1fae5;">
             Commande <strong>##{order.id}</strong> pour #{escape_html(order.customer_name)}
@@ -293,7 +378,7 @@ defmodule StickerShop.Orders.OrderNotifier do
         <div style="padding: 24px 28px;">
           <div style="margin-bottom: 22px; padding: 16px 18px; background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 14px; color: #065f46; font-size: 14px; line-height: 1.5;">
             <strong>Bonne nouvelle !</strong><br>
-            #{escape_html(info.pickup_instructions)}
+            #{escape_html(pickup_text)}
           </div>
 
           <h2 style="margin: 0 0 12px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #52525b;">
@@ -303,7 +388,7 @@ defmodule StickerShop.Orders.OrderNotifier do
           <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
             <thead>
               <tr style="border-bottom: 1px solid #e4e4e7; text-align: left; color: #71717a; font-size: 12px;">
-                <th style="padding: 8px 0;">Sticker & Format</th>
+                <th style="padding: 8px 0;">#{item_col_label}</th>
                 <th style="padding: 8px 8px; text-align: center;">Qté</th>
                 <th style="padding: 8px 0; text-align: right;">Total</th>
               </tr>
@@ -335,16 +420,33 @@ defmodule StickerShop.Orders.OrderNotifier do
     """
   end
 
-  defp printed_text(order, info) do
+  defp printed_text(order, info, content_type) do
     total_formatted = Catalog.format_price_cents(order.total_cents)
     items_text = render_items_text(order.order_items)
+
+    {intro_line, pickup_text} =
+      case content_type do
+        :stickers_only ->
+          {
+            "Bonne nouvelle : les stickers de ta commande ##{order.id} ont été imprimés !",
+            info.pickup_instructions
+          }
+
+        _ ->
+          pickup =
+            if info.pickup_instructions == @default_pickup_instructions,
+              do: @default_merch_pickup_instructions,
+              else: info.pickup_instructions
+
+          {"Bonne nouvelle : ta commande ##{order.id} est prête !", pickup}
+      end
 
     """
     Bonjour #{order.customer_name},
 
-    Bonne nouvelle : les stickers de ta commande ##{order.id} ont été imprimés !
+    #{intro_line}
 
-    #{info.pickup_instructions}
+    #{pickup_text}
 
     RAPPEL DE TA COMMANDE ##{order.id}
     ----------------------------------------
@@ -373,16 +475,26 @@ defmodule StickerShop.Orders.OrderNotifier do
           do: " · Prévente",
           else: ""
 
+      pwyw_tag =
+        if item.sticker && Map.get(item.sticker, :pay_what_you_want, false),
+          do: " · Prix libre",
+          else: ""
+
       variant_suffix =
         if is_binary(item.variant_label) and item.variant_label != "",
           do: " — #{item.variant_label}",
+          else: ""
+
+      dims_part =
+        if is_binary(dims) and dims != "" and dims != "Édition atelier",
+          do: " (#{escape_html(dims)})",
           else: ""
 
       """
       <tr style="border-bottom: 1px solid #f4f4f5;">
         <td style="padding: 10px 0;">
           <div style="font-weight: 600; color: #18181b;">#{escape_html(sticker_name)}#{escape_html(variant_suffix)}</div>
-          <div style="font-size: 12px; color: #71717a;">#{escape_html(label)} (#{escape_html(dims)})#{preorder_tag} · #{unit_price} / u</div>
+          <div style="font-size: 12px; color: #71717a;">#{escape_html(label)}#{dims_part}#{preorder_tag}#{pwyw_tag} · #{unit_price} / u</div>
         </td>
         <td style="padding: 10px 8px; text-align: center; font-weight: 600; color: #3f3f46;">
           ×#{item.quantity}

@@ -68,6 +68,10 @@ defmodule StickerShop.Promotions.Promotion do
   @doc """
   Returns true if this promotion targets the given sticker struct or map.
   """
+  def applies_to_sticker?(%__MODULE__{scope_type: "all"}, sticker) when is_map(sticker) do
+    not Sticker.merch_item?(sticker)
+  end
+
   def applies_to_sticker?(%__MODULE__{scope_type: "all"}, _sticker), do: true
 
   def applies_to_sticker?(%__MODULE__{scope_type: "tag", target_tag: tag}, sticker)

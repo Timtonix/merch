@@ -5,6 +5,9 @@ defmodule StickerShopWeb.Admin.MerchComponents do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Sticker
 
+  attr :admin_merch_filter, :any, default: "all"
+  attr :admin_merch_search, :any, default: ""
+  attr :filtered_merch_items, :any, required: true
   attr :merch_items, :any, required: true
   attr :new_merch_form, :any, required: true
   attr :uploads, :any, required: true
@@ -85,22 +88,33 @@ defmodule StickerShopWeb.Admin.MerchComponents do
               type="checkbox"
               label="Prix libre (le client choisit son montant)"
             />
-            <.input
-              field={@new_merch_form[:min_price_euros]}
-              type="text"
-              label="Prix minimum (€ · défaut 1,00 €)"
-              placeholder="ex: 5.00"
-            />
+            <div class={
+              unless(@new_merch_form[:pay_what_you_want].value in [true, "true"], do: "hidden")
+            }>
+              <.input
+                field={@new_merch_form[:min_price_euros]}
+                type="text"
+                label="Prix minimum (€ · défaut 1,00 €)"
+                placeholder="ex: 5.00"
+              />
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-3">
-            <.input
-              field={@new_merch_form[:stock_quantity]}
-              type="number"
-              label="Stock (vide = illimité)"
-              min="0"
-              placeholder="ex: 15"
-            />
+            <%= if @new_merch_form[:unique_variants].value in [true, "true"] do %>
+              <div class="flex flex-col justify-center rounded-xl border border-indigo-200/80 bg-indigo-50/40 px-3 py-2 text-[11px] text-indigo-800 dark:border-indigo-900/50 dark:bg-indigo-950/20 dark:text-indigo-200">
+                <span class="font-semibold">Stock = 1 / photo</span>
+                <span class="opacity-80">Géré par tirage</span>
+              </div>
+            <% else %>
+              <.input
+                field={@new_merch_form[:stock_quantity]}
+                type="number"
+                label="Stock (vide = illimité)"
+                min="0"
+                placeholder="ex: 15"
+              />
+            <% end %>
             <.input
               field={@new_merch_form[:unit_cost_euros]}
               type="text"
@@ -145,12 +159,14 @@ defmodule StickerShopWeb.Admin.MerchComponents do
               type="checkbox"
               label="Mode prévente (commande avant tirage / fabrication)"
             />
-            <.input
-              field={@new_merch_form[:preorder_note]}
-              type="text"
-              label="Note prévente (optionnel)"
-              placeholder="ex: Remise en main propre prévue mi-janvier"
-            />
+            <div class={unless(@new_merch_form[:preorder].value in [true, "true"], do: "hidden")}>
+              <.input
+                field={@new_merch_form[:preorder_note]}
+                type="text"
+                label="Note prévente (optionnel)"
+                placeholder="ex: Remise en main propre prévue mi-janvier"
+              />
+            </div>
           </div>
 
           <.input
@@ -196,6 +212,21 @@ defmodule StickerShopWeb.Admin.MerchComponents do
               >
                 <.icon name="hero-x-mark" class="size-4" />
               </button>
+            </div>
+
+            <p
+              :for={err <- upload_errors(@uploads.merch_cover_image)}
+              class="mt-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
+            >
+              {merch_upload_error(err)}
+            </p>
+            <div :for={entry <- @uploads.merch_cover_image.entries}>
+              <p
+                :for={err <- upload_errors(@uploads.merch_cover_image, entry)}
+                class="mt-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
+              >
+                {entry.client_name} : {merch_upload_error(err)}
+              </p>
             </div>
           </div>
 
@@ -249,6 +280,21 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                 </button>
               </div>
             </div>
+
+            <p
+              :for={err <- upload_errors(@uploads.merch_images)}
+              class="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
+            >
+              {merch_upload_error(err)}
+            </p>
+            <div :for={entry <- @uploads.merch_images.entries}>
+              <p
+                :for={err <- upload_errors(@uploads.merch_images, entry)}
+                class="mt-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400"
+              >
+                {entry.client_name} : {merch_upload_error(err)}
+              </p>
+            </div>
           </div>
 
           <button
@@ -264,9 +310,9 @@ defmodule StickerShopWeb.Admin.MerchComponents do
       </aside>
 
       <section class="min-w-0 space-y-4">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-bold text-zinc-900 dark:text-zinc-50">
-            Pièces & Merch ({length(@merch_items)})
+            Pièces & Merch ({length(@filtered_merch_items)}/{length(@merch_items)})
           </h2>
           <.link
             navigate={~p"/galerie"}
@@ -278,16 +324,66 @@ defmodule StickerShopWeb.Admin.MerchComponents do
           </.link>
         </div>
 
-        <%= if @merch_items == [] do %>
+        <div class="flex flex-col gap-2 rounded-2xl border border-zinc-200/80 bg-white p-2.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800 dark:bg-zinc-900">
+          <form
+            id="admin-merch-search-form"
+            phx-change="admin_search_merch"
+            phx-submit="admin_search_merch"
+            class="relative min-w-0 sm:w-56"
+          >
+            <.icon
+              name="hero-magnifying-glass"
+              class="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-zinc-400"
+            />
+            <input
+              id="admin-merch-search-input"
+              type="text"
+              name="query"
+              value={@admin_merch_search}
+              placeholder="Rechercher une pièce..."
+              phx-debounce="150"
+              class="w-full rounded-xl border border-zinc-200 bg-zinc-50/70 py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            />
+          </form>
+
+          <div class="flex flex-wrap items-center gap-1 text-[11px] font-semibold">
+            <button
+              :for={
+                {key, label} <- [
+                  {"all", "Tout"},
+                  {"art", "Art / Lino"},
+                  {"merch", "Merch"},
+                  {"preorder", "Préventes"},
+                  {"sold_out", "Épuisés"}
+                ]
+              }
+              id={"admin-merch-filter-#{key}"}
+              type="button"
+              phx-click="admin_filter_merch"
+              phx-value-filter={key}
+              class={[
+                "rounded-xl px-2.5 py-1 transition",
+                if(@admin_merch_filter == key,
+                  do: "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900",
+                  else: "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                )
+              ]}
+            >
+              {label}
+            </button>
+          </div>
+        </div>
+
+        <%= if @filtered_merch_items == [] do %>
           <div class="rounded-3xl border border-dashed border-zinc-300 px-6 py-14 text-center text-sm text-zinc-500 dark:border-zinc-800">
-            Aucune pièce artistique ou merch publiée pour l'instant.
+            Aucune pièce artistique ou merch correspondante.
           </div>
         <% else %>
           <div
             id="admin-merch-grid"
             class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"
           >
-            <article :for={item <- @merch_items} class="min-w-0">
+            <article :for={item <- @filtered_merch_items} class="min-w-0">
               <button
                 id={"admin-merch-tile-#{item.id}"}
                 type="button"
@@ -331,9 +427,16 @@ defmodule StickerShopWeb.Admin.MerchComponents do
                     <% true -> %>
                   <% end %>
                   <img
-                    src={item.image_path}
+                    src={Catalog.thumbnail_path(item.image_path)}
+                    onerror={"this.onerror=null;this.src='#{item.image_path}'"}
                     alt={item.name}
-                    class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    class={[
+                      "h-full w-full transition-transform duration-300 group-hover:scale-105",
+                      if(item.product_type == "art",
+                        do: "object-contain p-2",
+                        else: "object-cover"
+                      )
+                    ]}
                   />
                 </div>
                 <div class="p-2.5">
@@ -361,4 +464,9 @@ defmodule StickerShopWeb.Admin.MerchComponents do
     </div>
     """
   end
+
+  defp merch_upload_error(:too_large), do: "Fichier trop lourd (max 15 Mo)."
+  defp merch_upload_error(:too_many_files), do: "Trop de fichiers sélectionnés."
+  defp merch_upload_error(:not_accepted), do: "Format non supporté (PNG, JPG, WebP ou SVG)."
+  defp merch_upload_error(err), do: "Erreur d'upload : #{inspect(err)}"
 end

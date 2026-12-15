@@ -270,9 +270,16 @@ defmodule StickerShopWeb.Shop.CartManager do
             socket
             |> assign(:all_stickers, all_stickers)
             |> assign(:all_merch, all_merch)
+            |> assign(:gallery_counts, compute_gallery_counts(all_merch))
             |> assign(
               :filtered_merch,
-              filter_merch_items(all_merch, socket.assigns.gallery_filter)
+              filter_merch_items(
+                all_merch,
+                socket.assigns.gallery_filter,
+                Map.get(socket.assigns, :gallery_search, ""),
+                Map.get(socket.assigns, :gallery_available_only, false),
+                Map.get(socket.assigns, :gallery_sort, "recent")
+              )
             )
             |> assign(:stickers_by_id, stickers_by_id)
             |> assign(:active_promotions, active_promotions)
@@ -310,9 +317,16 @@ defmodule StickerShopWeb.Shop.CartManager do
 
             socket
             |> assign(:all_merch, all_merch)
+            |> assign(:gallery_counts, compute_gallery_counts(all_merch))
             |> assign(
               :filtered_merch,
-              filter_merch_items(all_merch, socket.assigns.gallery_filter)
+              filter_merch_items(
+                all_merch,
+                socket.assigns.gallery_filter,
+                Map.get(socket.assigns, :gallery_search, ""),
+                Map.get(socket.assigns, :gallery_available_only, false),
+                Map.get(socket.assigns, :gallery_sort, "recent")
+              )
             )
             |> assign(:stickers_by_id, stickers_by_id)
             |> put_flash(

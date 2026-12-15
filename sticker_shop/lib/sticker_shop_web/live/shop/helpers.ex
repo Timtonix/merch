@@ -27,9 +27,10 @@ defmodule StickerShopWeb.Shop.Helpers do
   def share_path_for_sticker(_sticker, %{public_token: token}) when is_binary(token),
     do: ~p"/s/#{token}"
 
-  def share_path_for_sticker(%{share_token: token}, _custom)
-      when is_binary(token) and token != "",
-      do: ~p"/s/#{token}"
+  def share_path_for_sticker(%{share_token: token} = sticker, _custom)
+      when is_binary(token) and token != "" do
+    if Sticker.merch_item?(sticker), do: ~p"/galerie/#{token}", else: ~p"/s/#{token}"
+  end
 
   def share_path_for_sticker(_sticker, _custom), do: nil
 
@@ -107,10 +108,59 @@ defmodule StickerShopWeb.Shop.Helpers do
     |> Map.put("all", all_visible_count)
   end
 
-  def filter_merch_items(items, "art"), do: Enum.filter(items, &(&1.product_type == "art"))
-  def filter_merch_items(items, "merch"), do: Enum.filter(items, &(&1.product_type == "merch"))
-  def filter_merch_items(items, "preorder"), do: Enum.filter(items, & &1.preorder)
-  def filter_merch_items(items, _), do: items
+  def filter_merch_items(
+        items,
+        filter,
+        search_query \\ "",
+        available_only \\ false,
+        sort \\ "recent"
+      ) do
+    query =
+      search_query
+      |> to_string()
+      |> String.trim()
+      |> String.downcase()
+
+    filtered =
+      Enum.filter(items, fn item ->
+        type_ok =
+          case filter do
+            "art" -> item.product_type == "art"
+            "merch" -> item.product_type == "merch"
+            "preorder" -> item.preorder == true
+            "pwyw" -> Map.get(item, :pay_what_you_want, false) == true
+            _ -> true
+          end
+
+        avail_ok = if available_only, do: not Sticker.out_of_stock?(item), else: true
+
+        search_ok =
+          query == "" or
+            String.contains?(String.downcase(item.name || ""), query) or
+            String.contains?(String.downcase(item.technique || ""), query) or
+            String.contains?(String.downcase(item.dimensions_label || ""), query) or
+            String.contains?(String.downcase(item.description || ""), query) or
+            Enum.any?(item.tags || [], &String.contains?(String.downcase(&1), query))
+
+        type_ok and avail_ok and search_ok
+      end)
+
+    case sort do
+      "price_asc" -> Enum.sort_by(filtered, & &1.unit_price_cents)
+      "price_desc" -> Enum.sort_by(filtered, & &1.unit_price_cents, :desc)
+      _ -> filtered
+    end
+  end
+
+  def compute_gallery_counts(items) when is_list(items) do
+    %{
+      "all" => length(items),
+      "art" => Enum.count(items, &(&1.product_type == "art")),
+      "merch" => Enum.count(items, &(&1.product_type == "merch")),
+      "preorder" => Enum.count(items, & &1.preorder),
+      "pwyw" => Enum.count(items, &Map.get(&1, :pay_what_you_want, false))
+    }
+  end
 
   def auto_promos_for_sticker(active_promotions, sticker) do
     Promotions.auto_promotions_for_sticker(active_promotions, sticker)

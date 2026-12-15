@@ -7,6 +7,10 @@ defmodule StickerShop.Catalog do
   alias StickerShop.Repo
   alias StickerShop.Catalog.{BonusSticker, Category, ProductVariant, Sticker}
 
+  def broadcast_catalog_updated do
+    Phoenix.PubSub.broadcast(StickerShop.PubSub, "catalog:updates", :catalog_updated)
+  end
+
   # --- Stickers ---
 
   def list_stickers do
@@ -96,15 +100,41 @@ defmodule StickerShop.Catalog do
   def get_active_sticker_by_share_token(_), do: nil
 
   def create_sticker(attrs) do
-    %Sticker{}
-    |> Sticker.changeset(attrs)
-    |> Repo.insert()
+    case %Sticker{}
+         |> Sticker.changeset(attrs)
+         |> Repo.insert() do
+      {:ok, sticker} ->
+        broadcast_catalog_updated()
+        {:ok, sticker}
+
+      error ->
+        error
+    end
   end
 
   def update_sticker(%Sticker{} = sticker, attrs) do
-    sticker
-    |> Sticker.changeset(attrs)
-    |> Repo.update()
+    case sticker
+         |> Sticker.changeset(attrs)
+         |> Repo.update() do
+      {:ok, updated} ->
+        broadcast_catalog_updated()
+        {:ok, updated}
+
+      error ->
+        error
+    end
+  end
+
+  def add_extra_images(%Sticker{} = sticker, new_paths) when is_list(new_paths) do
+    existing = sticker.extra_images || []
+    cleaned = Enum.filter(new_paths, &(is_binary(&1) and String.trim(&1) != ""))
+    updated = Enum.uniq(existing ++ cleaned)
+    update_sticker(sticker, %{extra_images: updated})
+  end
+
+  def remove_extra_image(%Sticker{} = sticker, path) when is_binary(path) do
+    updated = Enum.reject(sticker.extra_images || [], &(&1 == path))
+    update_sticker(sticker, %{extra_images: updated})
   end
 
   # --- Product Variants (unique merch/lino prints) ---
@@ -131,35 +161,123 @@ defmodule StickerShop.Catalog do
   end
 
   def create_variants_for_sticker(%Sticker{} = sticker, image_paths) when is_list(image_paths) do
-    existing_count =
-      Repo.one(from v in ProductVariant, where: v.sticker_id == ^sticker.id, select: count(v.id)) ||
-        0
+    result =
+      Repo.transaction(fn ->
+        existing =
+          Repo.all(
+            from v in ProductVariant,
+              where: v.sticker_id == ^sticker.id,
+              order_by: [asc: v.position, asc: v.id]
+          )
 
-    image_paths
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, []}, fn {img_path, idx}, {:ok, acc} ->
-      attrs = %{
-        label: "Tirage ##{existing_count + idx}",
-        image_path: img_path,
-        stock_quantity: 1,
-        position: existing_count + idx - 1
-      }
+        next_pos =
+          (existing |> Enum.map(&(&1.position || 0)) |> Enum.max(fn -> -1 end)) + 1
 
-      case create_variant(sticker, attrs) do
-        {:ok, variant} -> {:cont, {:ok, [variant | acc]}}
-        {:error, changeset} -> {:halt, {:error, changeset}}
-      end
-    end)
-    |> case do
-      {:ok, created} -> {:ok, Enum.reverse(created)}
-      error -> error
+        max_num =
+          existing
+          |> Enum.map(fn v ->
+            case Regex.run(~r/#(\d+)\b/, v.label || "") do
+              [_, raw_n] -> String.to_integer(raw_n)
+              _ -> 0
+            end
+          end)
+          |> Enum.max(fn -> 0 end)
+          |> max(length(existing))
+
+        image_paths
+        |> Enum.with_index(1)
+        |> Enum.reduce([], fn {img_path, idx}, acc ->
+          attrs = %{
+            label: "Tirage ##{max_num + idx}",
+            image_path: img_path,
+            stock_quantity: 1,
+            position: next_pos + idx - 1
+          }
+
+          case create_variant(sticker, attrs) do
+            {:ok, variant} -> [variant | acc]
+            {:error, changeset} -> Repo.rollback(changeset)
+          end
+        end)
+        |> Enum.reverse()
+      end)
+
+    case result do
+      {:ok, created} ->
+        broadcast_catalog_updated()
+        {:ok, created}
+
+      error ->
+        error
     end
   end
 
   def update_variant(%ProductVariant{} = variant, attrs) do
-    variant
-    |> ProductVariant.changeset(attrs)
-    |> Repo.update()
+    case variant
+         |> ProductVariant.changeset(attrs)
+         |> Repo.update() do
+      {:ok, updated} ->
+        broadcast_catalog_updated()
+        {:ok, updated}
+
+      error ->
+        error
+    end
+  end
+
+  def move_variant(%ProductVariant{} = variant, direction) when direction in [:up, :down] do
+    result =
+      Repo.transaction(fn ->
+        variants =
+          Repo.all(
+            from v in ProductVariant,
+              where: v.sticker_id == ^variant.sticker_id,
+              order_by: [asc: v.position, asc: v.id]
+          )
+
+        idx = Enum.find_index(variants, &(&1.id == variant.id))
+
+        if is_nil(idx) do
+          :noop
+        else
+          target_idx = if direction == :up, do: idx - 1, else: idx + 1
+
+          if target_idx < 0 or target_idx >= length(variants) do
+            :noop
+          else
+            reordered = swap_at(variants, idx, target_idx)
+
+            reordered
+            |> Enum.with_index()
+            |> Enum.each(fn {v, new_pos} ->
+              if v.position != new_pos do
+                from(pv in ProductVariant, where: pv.id == ^v.id)
+                |> Repo.update_all(set: [position: new_pos])
+              end
+            end)
+
+            :moved
+          end
+        end
+      end)
+
+    case result do
+      {:ok, :moved} ->
+        broadcast_catalog_updated()
+        {:ok, :moved}
+
+      other ->
+        other
+    end
+  end
+
+  defp swap_at(list, i, j) do
+    a = Enum.at(list, i)
+    b = Enum.at(list, j)
+
+    list
+    |> List.replace_at(i, b)
+    |> List.replace_at(j, a)
   end
 
   def toggle_variant_sold(%ProductVariant{} = variant) do
@@ -168,27 +286,58 @@ defmodule StickerShop.Catalog do
   end
 
   def delete_variant(%ProductVariant{} = variant) do
-    Repo.transaction(fn ->
-      case Repo.delete(variant) do
-        {:ok, deleted} ->
-          sticker = get_sticker(deleted.sticker_id)
+    result =
+      Repo.transaction(fn ->
+        case Repo.delete(variant) do
+          {:ok, deleted} ->
+            sticker = get_sticker(deleted.sticker_id)
 
-          if sticker && sticker.image_path == deleted.image_path do
-            case List.first(sticker.variants || []) do
-              %ProductVariant{image_path: next_img} ->
-                update_sticker(sticker, %{image_path: next_img})
+            if sticker do
+              remaining = sticker.variants || []
 
-              nil ->
-                :ok
+              cond do
+                sticker.unique_variants and remaining == [] ->
+                  case sticker
+                       |> Sticker.changeset(%{unique_variants: false, stock_quantity: 0})
+                       |> Repo.update() do
+                    {:ok, _} -> :ok
+                    {:error, err} -> Repo.rollback(err)
+                  end
+
+                sticker.image_path == deleted.image_path ->
+                  case List.first(remaining) do
+                    %ProductVariant{image_path: next_img} ->
+                      case sticker
+                           |> Sticker.changeset(%{image_path: next_img})
+                           |> Repo.update() do
+                        {:ok, _} -> :ok
+                        {:error, err} -> Repo.rollback(err)
+                      end
+
+                    nil ->
+                      :ok
+                  end
+
+                true ->
+                  :ok
+              end
             end
-          end
 
-          deleted
+            deleted
 
-        {:error, changeset} ->
-          Repo.rollback(changeset)
-      end
-    end)
+          {:error, changeset} ->
+            Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
+      {:ok, deleted} ->
+        broadcast_catalog_updated()
+        {:ok, deleted}
+
+      error ->
+        error
+    end
   end
 
   def change_sticker(%Sticker{} = sticker, attrs \\ %{}) do
@@ -200,17 +349,28 @@ defmodule StickerShop.Catalog do
   end
 
   def delete_sticker(%Sticker{} = sticker) do
-    sticker
-    |> Ecto.Changeset.change()
-    |> Ecto.Changeset.no_assoc_constraint(:order_items,
-      message: "des commandes sont associées à ce sticker"
-    )
-    |> Repo.delete()
+    case sticker
+         |> Ecto.Changeset.change()
+         |> Ecto.Changeset.no_assoc_constraint(:order_items,
+           message: "des commandes sont associées à ce sticker"
+         )
+         |> Repo.delete() do
+      {:ok, deleted} ->
+        broadcast_catalog_updated()
+        {:ok, deleted}
+
+      error ->
+        error
+    end
   end
 
   def list_all_tags do
-    list_stickers()
-    |> Enum.flat_map(&(&1.tags || []))
+    Repo.all(
+      from s in Sticker,
+        where: s.custom == false,
+        select: s.tags
+    )
+    |> Enum.flat_map(&(&1 || []))
     |> Enum.uniq()
     |> Enum.sort()
   end

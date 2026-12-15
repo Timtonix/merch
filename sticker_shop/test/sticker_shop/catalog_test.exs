@@ -246,6 +246,62 @@ defmodule StickerShop.CatalogTest do
       assert Enum.any?(Catalog.list_merch_items(), &(&1.id == lino.id))
       assert Enum.any?(Catalog.list_active_merch_items(product_type: "art"), &(&1.id == lino.id))
     end
+
+    test "numbers new variants without duplicates after deletion, reorders, cleans up empty variants, and manages extra images" do
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Série",
+          product_type: "art",
+          unit_price_cents: 1500,
+          unique_variants: true,
+          image_path: "/images/insantifa.png"
+        })
+
+      {:ok, [v1, v2, v3]} =
+        Catalog.create_variants_for_sticker(lino, [
+          "/images/insantifa.png",
+          "/images/hero_logo.png",
+          "/images/stickers/phoenix.svg"
+        ])
+
+      assert [v1.label, v2.label, v3.label] == ["Tirage #1", "Tirage #2", "Tirage #3"]
+
+      # Supprime #2 -> ajouter un nouveau tirage doit créer #4 (pas de doublon #3)
+      {:ok, _} = Catalog.delete_variant(v2)
+
+      {:ok, [v4]} = Catalog.create_variants_for_sticker(lino, ["/images/stickers/hex.svg"])
+      assert v4.label == "Tirage #4"
+
+      # Réordonnancement : monter v4 puis redescendre
+      assert {:ok, :moved} = Catalog.move_variant(v4, :up)
+      reloaded = Catalog.get_sticker!(lino.id)
+      assert Enum.map(reloaded.variants, & &1.id) == [v1.id, v4.id, v3.id]
+
+      assert {:ok, :moved} = Catalog.move_variant(v4, :down)
+      reloaded2 = Catalog.get_sticker!(lino.id)
+      assert Enum.map(reloaded2.variants, & &1.id) == [v1.id, v3.id, v4.id]
+
+      # Supprimer tous les tirages repasse proprement l'item en épuisé (unique_variants: false, stock: 0)
+      {:ok, _} = Catalog.delete_variant(v1)
+      {:ok, _} = Catalog.delete_variant(v3)
+      {:ok, _} = Catalog.delete_variant(v4)
+
+      empty_lino = Catalog.get_sticker!(lino.id)
+      assert empty_lino.unique_variants == false
+      assert empty_lino.stock_quantity == 0
+      assert Sticker.out_of_stock?(empty_lino)
+
+      # Ajout et suppression de photos supplémentaires
+      {:ok, with_extras} =
+        Catalog.add_extra_images(empty_lino, ["/images/stickers/elixir.svg"])
+
+      assert with_extras.extra_images == ["/images/stickers/elixir.svg"]
+
+      {:ok, without_extras} =
+        Catalog.remove_extra_image(with_extras, "/images/stickers/elixir.svg")
+
+      assert without_extras.extra_images == []
+    end
   end
 
   describe "formats" do

@@ -16,10 +16,14 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
   attr :filtered_orders, :any, required: true
   attr :fulfilled_orders_count, :any, required: true
   attr :has_more_orders, :any, required: true
+  attr :merch_orders_count, :any, default: 0
   attr :paid_orders_count, :any, required: true
   attr :payment_summary, :any, required: true
+  attr :pending_merch_orders_count, :any, default: 0
   attr :pending_orders_count, :any, required: true
+  attr :pending_sticker_orders_count, :any, default: 0
   attr :pending_stickers_count, :any, required: true
+  attr :preorder_orders_count, :any, default: 0
   attr :printed_orders_count, :any, required: true
   attr :status_filter, :any, required: true
   attr :unpaid_orders_count, :any, required: true
@@ -63,6 +67,15 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                 Coût ~{Catalog.format_price_cents(@cost_summary.pending_cost_cents)}
               </span>
             </span>
+            <button
+              :if={@pending_merch_orders_count > 0}
+              type="button"
+              phx-click="filter_status"
+              phx-value-status="merch"
+              class="inline-flex items-center gap-1 rounded-xl bg-indigo-100 px-2.5 py-1 text-indigo-800 transition hover:bg-indigo-200 dark:bg-indigo-950/70 dark:text-indigo-200"
+            >
+              <span>{@pending_merch_orders_count} merch en attente -></span>
+            </button>
           </div>
         </div>
 
@@ -80,7 +93,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               id="mark-all-printed-btn"
               type="button"
               phx-click="mark_pending_printed"
-              data-confirm={"Marquer les #{@pending_orders_count} commandes comme imprimées et envoyer les emails aux clients ?"}
+              data-confirm={"Marquer les #{@pending_sticker_orders_count} commande(s) de stickers comme imprimées et envoyer les emails aux clients ?"}
               class="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-zinc-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-zinc-700 shadow-2xs transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <.icon name="hero-check" class="size-4 text-emerald-600" />
@@ -385,6 +398,38 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
           Annulées ({@cancelled_orders_count})
         </button>
         <button
+          id="filter-status-merch"
+          type="button"
+          phx-click="filter_status"
+          phx-value-status="merch"
+          class={[
+            "shrink-0 rounded-xl px-2.5 py-1.5 transition",
+            if(@status_filter == :merch,
+              do: "bg-indigo-600 text-white",
+              else:
+                "bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300"
+            )
+          ]}
+        >
+          Galerie & Merch ({@merch_orders_count})
+        </button>
+        <button
+          id="filter-status-preorder"
+          type="button"
+          phx-click="filter_status"
+          phx-value-status="preorder"
+          class={[
+            "shrink-0 rounded-xl px-2.5 py-1.5 transition",
+            if(@status_filter == :preorder,
+              do: "bg-amber-500 text-white",
+              else:
+                "bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300"
+            )
+          ]}
+        >
+          Préventes ({@preorder_orders_count})
+        </button>
+        <button
           type="button"
           phx-click="filter_status"
           phx-value-status="all"
@@ -416,6 +461,9 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
         id={"order-card-#{order.id}"}
         class="flex flex-col gap-3 rounded-3xl border border-zinc-200/80 bg-white p-4 shadow-2xs transition hover:shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-900"
       >
+        <% has_merch? = Orders.has_merch?(order) %>
+        <% has_stickers? = Orders.has_stickers?(order) %>
+        <% has_preorder? = Orders.has_preorder?(order) %>
         <!-- En-tête propre : Identité + Statut + Montant -->
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
@@ -447,6 +495,18 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                   end
                 ]}>
                   {status_label(order.status)}
+                </span>
+                <span
+                  :if={has_merch?}
+                  class="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300"
+                >
+                  Galerie & Merch
+                </span>
+                <span
+                  :if={has_preorder?}
+                  class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300"
+                >
+                  Prévente
                 </span>
               </div>
               <p class="truncate text-xs text-zinc-500">
@@ -538,7 +598,22 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               phx-value-status="printed"
               class="rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
             >
-              Marquer imprimée
+              {cond do
+                not has_stickers? -> "Marquer prête"
+                has_merch? -> "Marquer imprimée & prête"
+                true -> "Marquer imprimée"
+              end}
+            </button>
+            <button
+              :if={order.status == :pending and not has_stickers?}
+              id={"mark-fulfilled-direct-#{order.id}"}
+              type="button"
+              phx-click="update_status"
+              phx-value-order_id={order.id}
+              phx-value-status="fulfilled"
+              class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              Livrée ✓
             </button>
             <button
               :if={order.status == :printed}
@@ -561,6 +636,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               </summary>
               <div class="absolute right-0 z-20 mt-1.5 w-48 space-y-1 rounded-2xl border border-zinc-200 bg-white p-1.5 text-xs shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
                 <.link
+                  :if={has_stickers?}
                   id={"download-order-#{order.id}-pdf-btn"}
                   href={~p"/admin/print-sheet/pdf?order_id=#{order.id}"}
                   class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
@@ -569,6 +645,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                   <span>Télécharger PDF</span>
                 </.link>
                 <.link
+                  :if={has_stickers?}
                   id={"print-order-#{order.id}-btn"}
                   href={~p"/admin/print-sheet?order_id=#{order.id}"}
                   target="_blank"
@@ -620,57 +697,153 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
         <% end %>
 
         <!-- Détail des articles de la commande -->
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <div
-            :for={item <- order.order_items}
-            class="flex items-center gap-2.5 overflow-hidden rounded-2xl border border-zinc-100 bg-zinc-50/60 p-2 dark:border-zinc-800 dark:bg-zinc-800/40"
-          >
-            <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
-            <img
-              src={Catalog.thumbnail_path(item_img)}
-              onerror={"this.onerror=null;this.src='#{item_img}'"}
-              alt={item.sticker.name}
-              loading="lazy"
-              decoding="async"
-              class="size-11 shrink-0 rounded-xl bg-white p-1 object-contain drop-shadow-2xs dark:bg-zinc-900"
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1">
-                <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                  {item.sticker.name}
-                </p>
-                <span
+        <% {merch_order_items, sticker_order_items} =
+          Enum.split_with(
+            order.order_items,
+            &(&1.sticker && Sticker.merch_item?(&1.sticker))
+          ) %>
+
+        <div :if={merch_order_items != []} class="space-y-2">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+            Pièces Galerie & Merch ({length(merch_order_items)})
+          </p>
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              :for={item <- merch_order_items}
+              class="flex items-start gap-3 overflow-hidden rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-2.5 dark:border-indigo-900/50 dark:bg-indigo-950/20"
+            >
+              <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
+              <button
+                id={"preview-order-item-#{item.id}"}
+                type="button"
+                phx-click="open_order_item_preview"
+                phx-value-order_id={order.id}
+                phx-value-item_id={item.id}
+                title="Agrandir et comparer les tirages"
+                class="group relative size-20 shrink-0 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-2xs transition hover:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+              >
+                <img
+                  src={Catalog.thumbnail_path(item_img)}
+                  onerror={"this.onerror=null;this.src='#{item_img}'"}
+                  alt={item.sticker.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-contain transition group-hover:scale-105"
+                />
+                <span class="absolute bottom-1 right-1 flex size-5 items-center justify-center rounded-full bg-zinc-900/80 text-white opacity-80 transition group-hover:opacity-100">
+                  <.icon name="hero-magnifying-glass-plus" class="size-3" />
+                </span>
+              </button>
+
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-1">
+                  <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                    {item.sticker.name}
+                  </p>
+                  <span class="shrink-0 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                    {Sticker.product_type_label(item.sticker.product_type)}
+                  </span>
+                  <span
+                    :if={item.sticker.preorder}
+                    class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                  >
+                    Prévente
+                  </span>
+                </div>
+
+                <div
                   :if={is_binary(Map.get(item, :variant_label)) and item.variant_label != ""}
-                  class="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-800 dark:bg-violet-950 dark:text-violet-300"
+                  class="flex flex-wrap items-center gap-1"
                 >
-                  {item.variant_label}
-                </span>
-                <span
-                  :if={item.sticker.custom}
-                  class="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"
-                >
-                  Perso
-                </span>
-                <span
-                  :if={Sticker.merch_item?(item.sticker)}
-                  class="shrink-0 rounded-full bg-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-800 dark:bg-zinc-700 dark:text-zinc-200"
-                >
-                  {Sticker.product_type_label(item.sticker.product_type)}
-                </span>
-                <span
-                  :if={item.sticker.preorder}
-                  class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                >
-                  Prévente
-                </span>
+                  <span class="inline-flex items-center rounded-lg bg-violet-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-2xs">
+                    {item.variant_label}
+                  </span>
+                  <span
+                    :if={(item.variant && is_binary(item.variant.notes)) and item.variant.notes != ""}
+                    class="truncate text-[10px] italic text-zinc-600 dark:text-zinc-300"
+                  >
+                    {item.variant.notes}
+                  </span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span class="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                    ×{item.quantity}
+                  </span>
+                  <span class="font-bold tabular-nums text-zinc-800 dark:text-zinc-200">
+                    {Catalog.format_price_cents(item.unit_price_cents)}
+                  </span>
+                  <span
+                    :if={item.sticker.pay_what_you_want}
+                    class="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                  >
+                    Prix libre
+                  </span>
+                  <button
+                    type="button"
+                    phx-click="open_admin_sticker_modal"
+                    phx-value-id={item.sticker.id}
+                    class="ml-auto text-[10px] font-semibold text-indigo-700 underline hover:text-indigo-500 dark:text-indigo-300"
+                  >
+                    Fiche
+                  </button>
+                </div>
               </div>
-              <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-                <span class="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
-                  ×{item.quantity}
-                </span>
-                <span class="truncate text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
-                  {item_format_label(item)}
-                </span>
+            </div>
+          </div>
+        </div>
+
+        <div :if={sticker_order_items != []} class="space-y-1.5">
+          <p
+            :if={merch_order_items != []}
+            class="text-[10px] font-bold uppercase tracking-wider text-zinc-500"
+          >
+            Stickers A4 ({length(sticker_order_items)})
+          </p>
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div
+              :for={item <- sticker_order_items}
+              class="flex items-center gap-2.5 overflow-hidden rounded-2xl border border-zinc-100 bg-zinc-50/60 p-2 dark:border-zinc-800 dark:bg-zinc-800/40"
+            >
+              <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
+              <button
+                id={"preview-order-item-#{item.id}"}
+                type="button"
+                phx-click="open_order_item_preview"
+                phx-value-order_id={order.id}
+                phx-value-item_id={item.id}
+                class="size-11 shrink-0 overflow-hidden rounded-xl bg-white p-1 drop-shadow-2xs transition hover:ring-2 hover:ring-zinc-400 dark:bg-zinc-900"
+                title="Agrandir"
+              >
+                <img
+                  src={Catalog.thumbnail_path(item_img)}
+                  onerror={"this.onerror=null;this.src='#{item_img}'"}
+                  alt={item.sticker.name}
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-contain"
+                />
+              </button>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1">
+                  <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                    {item.sticker.name}
+                  </p>
+                  <span
+                    :if={item.sticker.custom}
+                    class="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"
+                  >
+                    Perso
+                  </span>
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span class="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                    ×{item.quantity}
+                  </span>
+                  <span class="truncate text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                    {item_format_label(item)}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -687,6 +860,132 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
           <.icon name="hero-arrow-down" class="size-4" />
           <span>Charger plus de commandes</span>
         </button>
+      </div>
+    </div>
+    """
+  end
+
+  attr :preview, :any, required: true
+
+  def order_item_preview_modal(assigns) do
+    ~H"""
+    <% order = @preview.order %>
+    <% item = @preview.item %>
+    <% sticker = @preview.sticker %>
+    <% item_img = Map.get(item, :variant_image_path) || sticker.image_path %>
+    <% variants = Sticker.loaded_variants(sticker) %>
+    <div
+      id="admin-order-item-preview-modal"
+      role="dialog"
+      aria-modal="true"
+      phx-window-keydown="close_order_item_preview"
+      phx-key="escape"
+      class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+    >
+      <div
+        class="fixed inset-0 bg-black/75 backdrop-blur-xs"
+        phx-click="close_order_item_preview"
+        aria-hidden="true"
+      />
+
+      <div class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-3xl sm:rounded-3xl sm:p-6">
+        <div class="flex items-start justify-between gap-3 border-b border-zinc-100 pb-3 dark:border-zinc-800">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded-lg bg-zinc-900 px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-white dark:text-zinc-900">
+                Commande #{order.id}
+              </span>
+              <span class="text-sm font-bold text-zinc-900 dark:text-zinc-50">
+                {order.customer_name}
+              </span>
+              <span class={[
+                "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                if(order.paid,
+                  do: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+                  else: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                )
+              ]}>
+                {if order.paid, do: "Payé ✓", else: "À encaisser"}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-zinc-500">
+              {sticker.name}
+              <span
+                :if={is_binary(item.variant_label) and item.variant_label != ""}
+                class="ml-1 rounded-md bg-violet-600 px-2 py-0.5 text-[11px] font-bold text-white"
+              >
+                {item.variant_label}
+              </span>
+              <span class="ml-1 font-semibold tabular-nums">
+                · ×{item.quantity} · {Catalog.format_price_cents(item.unit_price_cents)}
+              </span>
+            </p>
+            <p
+              :if={(item.variant && is_binary(item.variant.notes)) and item.variant.notes != ""}
+              class="mt-1 text-xs italic text-zinc-600 dark:text-zinc-300"
+            >
+              Note tirage : {item.variant.notes}
+            </p>
+          </div>
+
+          <button
+            id="close-order-item-preview-btn"
+            type="button"
+            phx-click="close_order_item_preview"
+            aria-label="Fermer l'aperçu"
+            class="rounded-xl p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+        </div>
+
+        <div class="mt-4 flex max-h-[56dvh] items-center justify-center overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-100 p-3 dark:border-zinc-800 dark:bg-zinc-950">
+          <img
+            src={item_img}
+            alt={sticker.name}
+            class="max-h-[52dvh] max-w-full rounded-xl object-contain shadow-md"
+          />
+        </div>
+
+        <div
+          :if={length(variants) > 1}
+          id="order-item-series-comparison"
+          class="mt-4 space-y-2 border-t border-zinc-100 pt-3 dark:border-zinc-800"
+        >
+          <p class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+            Comparer avec les autres tirages de la série ({length(variants)})
+          </p>
+          <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            <div
+              :for={v <- variants}
+              class={[
+                "flex flex-col items-center rounded-xl border p-1.5 text-center",
+                if(v.id == item.variant_id,
+                  do:
+                    "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/60 dark:border-indigo-400 dark:bg-indigo-950/40",
+                  else:
+                    "border-zinc-200 bg-zinc-50/60 opacity-75 dark:border-zinc-700 dark:bg-zinc-800/40"
+                )
+              ]}
+            >
+              <img
+                src={Catalog.thumbnail_path(v.image_path)}
+                onerror={"this.onerror=null;this.src='#{v.image_path}'"}
+                alt={v.label}
+                class="aspect-square w-full rounded-lg bg-white object-contain p-0.5 dark:bg-zinc-900"
+              />
+              <span class="mt-1 truncate text-[10px] font-bold text-zinc-800 dark:text-zinc-200">
+                {v.label}
+              </span>
+              <span
+                :if={v.id == item.variant_id}
+                class="mt-0.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[8px] font-bold uppercase text-white"
+              >
+                ← COMMANDÉ
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     """

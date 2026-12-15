@@ -204,38 +204,122 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
   end
 
   attr :filtered_merch, :any, required: true
+  attr :gallery_available_only, :boolean, default: false
+  attr :gallery_counts, :any, default: %{}
   attr :gallery_filter, :any, required: true
+  attr :gallery_full_width, :boolean, default: false
+  attr :gallery_search, :any, default: ""
+  attr :gallery_sort, :any, default: "recent"
   attr :quantities, :any, required: true
 
   def merch_gallery(assigns) do
     ~H"""
-    <!-- Filtres Galerie & Merch -->
-    <div class="flex flex-wrap items-center gap-1.5 rounded-2xl border border-zinc-200/80 bg-white p-2.5 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
-      <button
-        :for={
-          {key, label} <- [
-            {"all", "Tout voir"},
-            {"art", "Affiches & Linos"},
-            {"merch", "Merch"},
-            {"preorder", "Préventes"}
-          ]
-        }
-        id={"gallery-filter-#{key}"}
-        type="button"
-        phx-click="filter_gallery"
-        phx-value-filter={key}
-        class={[
-          "rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
-          if(@gallery_filter == key,
-            do:
-              "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
-            else:
-              "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-          )
-        ]}
-      >
-        {label}
-      </button>
+    <!-- Filtres & Recherche Galerie & Merch -->
+    <div class="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-white p-3 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          :for={
+            {key, label} <- [
+              {"all", "Tout voir"},
+              {"art", "Affiches & Linos"},
+              {"merch", "Merch"},
+              {"preorder", "Préventes"},
+              {"pwyw", "Prix libre"}
+            ]
+          }
+          id={"gallery-filter-#{key}"}
+          type="button"
+          phx-click="filter_gallery"
+          phx-value-filter={key}
+          class={[
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-95",
+            if(@gallery_filter == key,
+              do:
+                "border-zinc-900 bg-zinc-900 text-white shadow-xs dark:border-white dark:bg-white dark:text-zinc-900",
+              else:
+                "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+            )
+          ]}
+        >
+          <span>{label}</span>
+          <span class={[
+            "rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
+            if(@gallery_filter == key,
+              do: "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900",
+              else: "bg-zinc-200/70 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300"
+            )
+          ]}>
+            {Map.get(@gallery_counts, key, 0)}
+          </span>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <form
+          id="gallery-search-form"
+          phx-change="search_gallery"
+          phx-submit="search_gallery"
+          class="relative min-w-0 flex-1"
+        >
+          <.icon
+            name="hero-magnifying-glass"
+            class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400"
+          />
+          <input
+            id="gallery-search-input"
+            type="text"
+            name="query"
+            value={@gallery_search}
+            placeholder="Rechercher une œuvre, technique, #tag..."
+            phx-debounce="150"
+            class="w-full rounded-xl border border-zinc-200 bg-zinc-50/70 py-1.5 pl-9 pr-8 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 sm:text-sm"
+          />
+          <button
+            :if={@gallery_search != ""}
+            id="clear-gallery-search-btn"
+            type="button"
+            phx-click="clear_gallery_search"
+            aria-label="Effacer la recherche"
+            class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+          >
+            <.icon name="hero-x-mark" class="size-3.5" />
+          </button>
+        </form>
+
+        <button
+          id="gallery-available-toggle"
+          type="button"
+          phx-click="toggle_gallery_available"
+          aria-pressed={to_string(@gallery_available_only)}
+          class={[
+            "inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
+            if(@gallery_available_only,
+              do:
+                "border-emerald-600 bg-emerald-600 text-white shadow-2xs dark:border-emerald-500 dark:bg-emerald-500",
+              else:
+                "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+            )
+          ]}
+        >
+          <.icon name="hero-check-circle" class="size-3.5" />
+          <span>Disponibles</span>
+        </button>
+
+        <form id="gallery-sort-form" phx-change="sort_gallery" class="shrink-0">
+          <select
+            id="gallery-sort-select"
+            name="sort"
+            aria-label="Trier la galerie"
+            class="rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 focus:border-zinc-900 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+          >
+            <option value="recent" selected={@gallery_sort == "recent"}>Plus récents</option>
+            <option value="price_asc" selected={@gallery_sort == "price_asc"}>Prix croissant</option>
+            <option value="price_desc" selected={@gallery_sort == "price_desc"}>
+              Prix décroissant
+            </option>
+          </select>
+        </form>
+      </div>
     </div>
 
     <%= if @filtered_merch == [] do %>
@@ -243,16 +327,32 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
         id="merch-gallery-empty"
         class="rounded-3xl border border-dashed border-zinc-300 px-6 py-16 text-center text-sm text-zinc-500 dark:border-zinc-700"
       >
-        <p>Aucune pièce disponible dans cette catégorie pour le moment.</p>
+        <p>Aucune pièce disponible pour cette sélection.</p>
+        <button
+          :if={
+            @gallery_filter != "all" or @gallery_search != "" or @gallery_available_only or
+              @gallery_sort != "recent"
+          }
+          type="button"
+          phx-click="reset_gallery_filters"
+          class="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900"
+        >
+          <.icon name="hero-arrow-path" class="size-3.5" />
+          <span>Tout afficher</span>
+        </button>
       </div>
     <% else %>
       <div
         id="merch-gallery"
-        class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        class={[
+          "grid grid-cols-1 gap-5 sm:grid-cols-2",
+          if(@gallery_full_width, do: "lg:grid-cols-3 xl:grid-cols-4", else: "xl:grid-cols-3")
+        ]}
       >
         <article :for={item <- @filtered_merch} class="min-w-0">
           <% item_qty = total_sticker_quantity(@quantities, item.id) %>
           <% sold_out? = Sticker.out_of_stock?(item) %>
+          <% thumb_url = Catalog.thumbnail_path(item.image_path) %>
           <button
             id={"merch-tile-#{item.id}"}
             type="button"
@@ -267,34 +367,13 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
               )
             ]}
           >
-            <div class="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden bg-zinc-100 dark:bg-zinc-950">
-              <div class="pointer-events-none absolute inset-x-0 top-0 z-[5] h-20 bg-gradient-to-b from-black/35 via-black/10 to-transparent" />
-              <div class="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-12 bg-gradient-to-t from-black/20 to-transparent" />
-
-              <div class="absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
-                <span class={[
-                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md",
-                  if(item.product_type == "art",
-                    do: "bg-indigo-600/90",
-                    else: "bg-zinc-900/85"
-                  )
-                ]}>
-                  {Sticker.product_type_label(item.product_type)}
-                </span>
-                <span
-                  :if={item.preorder}
-                  class="inline-flex items-center rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md"
-                >
-                  Prévente
-                </span>
-                <span
-                  :if={Map.get(item, :pay_what_you_want, false)}
-                  class="inline-flex items-center rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm backdrop-blur-md"
-                >
-                  Prix libre
-                </span>
-              </div>
-
+            <div class={[
+              "relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden",
+              if(item.product_type == "art",
+                do: "bg-zinc-100/80 p-3 dark:bg-zinc-950",
+                else: "bg-zinc-100 dark:bg-zinc-950"
+              )
+            ]}>
               <div class="absolute right-3 top-3 z-10 flex flex-col items-end gap-1">
                 <span
                   :if={item_qty > 0}
@@ -326,31 +405,59 @@ defmodule StickerShopWeb.Shop.GalleryComponents do
               </div>
 
               <img
-                src={item.image_path}
+                src={thumb_url}
+                onerror={"this.onerror=null;this.src='#{item.image_path}'"}
                 alt={item.name}
                 loading="lazy"
                 decoding="async"
                 class={[
-                  "h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]",
+                  "transition-transform duration-500 ease-out group-hover:scale-[1.03]",
+                  if(item.product_type == "art",
+                    do: "max-h-full max-w-full rounded-lg object-contain drop-shadow-sm",
+                    else: "h-full w-full object-cover"
+                  ),
                   sold_out? && "opacity-60 grayscale"
                 ]}
               />
             </div>
 
-            <div class="flex flex-1 flex-col justify-between gap-1.5 p-4">
-              <div>
-                <h3 class="text-sm font-bold leading-snug text-zinc-900 dark:text-zinc-50">
+            <div class="flex flex-1 flex-col justify-between gap-2 p-4">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class={[
+                    "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                    if(item.product_type == "art",
+                      do: "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300",
+                      else: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                    )
+                  ]}>
+                    {Sticker.product_type_label(item.product_type)}
+                  </span>
+                  <span
+                    :if={item.preorder}
+                    class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                  >
+                    Prévente
+                  </span>
+                  <span
+                    :if={Map.get(item, :pay_what_you_want, false)}
+                    class="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300"
+                  >
+                    Prix libre
+                  </span>
+                </div>
+                <p class="text-sm font-bold leading-snug text-zinc-900 dark:text-zinc-50">
                   {item.name}
-                </h3>
+                </p>
                 <p
                   :if={is_binary(item.technique) and item.technique != ""}
-                  class="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400"
+                  class="truncate text-xs text-zinc-500 dark:text-zinc-400"
                 >
                   {item.technique}
                 </p>
               </div>
 
-              <div class="flex items-center justify-between gap-2 pt-1">
+              <div class="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2 dark:border-zinc-800">
                 <span class="truncate text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                   {item.dimensions_label || item.edition_label || "Édition atelier"}
                 </span>

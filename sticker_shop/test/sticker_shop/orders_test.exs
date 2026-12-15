@@ -604,5 +604,85 @@ defmodule StickerShop.OrdersTest do
 
       assert fixed_order.total_cents == 1200
     end
+
+    test "adapts merch-only and mixed emails, snapshots merch unit_cost_cents, re-reserves stock on reactivation, and filters merch/preorder orders" do
+      {:ok, sticker} =
+        Catalog.create_sticker(%{
+          name: "Sticker Mixte",
+          unit_price_cents: 200,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Édition",
+          product_type: "art",
+          unit_price_cents: 2000,
+          unit_cost_cents: 400,
+          stock_quantity: 1,
+          preorder: true,
+          image_path: "/images/insantifa.png"
+        })
+
+      # 1. Commande 100% merch -> email adapté (pas "Tes stickers sont imprimés !")
+      {:ok, merch_order} =
+        Orders.create_order(
+          %{customer_name: "Léo Merch", customer_email: "leo@example.com"},
+          [%{sticker_id: lino.id, quantity: 1}]
+        )
+
+      assert_email_sent(fn email ->
+        assert email.subject =~ "Galerie & Merch"
+        assert email.html_body =~ "Atelier Timtomerch"
+        assert not (email.html_body =~ "des stickers")
+      end)
+
+      assert [oi] = merch_order.order_items
+      assert oi.unit_cost_cents == 400
+
+      # Changer le coût matière sur la fiche catalogue ne doit pas réécrire le coût passé
+      {:ok, _} = Catalog.update_sticker(lino, %{unit_cost_cents: 900})
+      assert Orders.cost_summary([Orders.get_order!(merch_order.id)]).merch_cost_cents == 400
+
+      # Marquer prête -> sujet adapté
+      {:ok, _ready} = Orders.update_order_status(merch_order, :printed)
+
+      assert_email_sent(fn email ->
+        assert email.subject =~ "Ta commande est prête ! (Commande ##{merch_order.id})"
+      end)
+
+      # Annulation recrédite le stock, réactivation le re-réserve
+      {:ok, cancelled} = Orders.update_order_status(merch_order, :cancelled)
+      assert Catalog.get_sticker!(lino.id).stock_quantity == 1
+
+      {:ok, reactivated} = Orders.update_order_status(cancelled, :pending)
+      assert reactivated.status == :pending
+      assert Catalog.get_sticker!(lino.id).stock_quantity == 0
+
+      # Commande mixte (sticker + merch)
+      {:ok, lino2} =
+        Catalog.create_sticker(%{
+          name: "Tote Bag",
+          product_type: "merch",
+          unit_price_cents: 1200,
+          image_path: "/images/hero_logo.png"
+        })
+
+      {:ok, mixed_order} =
+        Orders.create_order(
+          %{customer_name: "Maya Mix", customer_email: "maya@example.com"},
+          [%{sticker_id: sticker.id, quantity: 1}, %{sticker_id: lino2.id, quantity: 1}]
+        )
+
+      assert Orders.order_content_type(mixed_order) == :mixed
+      assert Orders.order_content_type(merch_order) == :merch_only
+      assert length(Orders.list_orders(type: :merch)) == 2
+      assert [found_preorder] = Orders.list_orders(type: :preorder)
+      assert found_preorder.id == merch_order.id
+      assert [linked_oi] = Orders.list_orders_for_sticker(lino.id)
+      assert linked_oi.order.id == merch_order.id
+    end
   end
 end
