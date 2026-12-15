@@ -74,8 +74,17 @@ defmodule StickerShopWeb.Admin.FormParsers do
       is_binary(Map.get(item, :variant_label)) and item.variant_label != "" ->
         "#{item.variant_label} · #{StickerShop.Catalog.format_price_cents(item.unit_price_cents)}"
 
-      item.sticker && Sticker.merch_item?(item.sticker) && item.sticker.pay_what_you_want ->
+      StickerShop.Orders.OrderItem.merch_item?(item) && item.sticker &&
+          item.sticker.pay_what_you_want ->
         "Prix libre · #{StickerShop.Catalog.format_price_cents(item.unit_price_cents)}"
+
+      StickerShop.Orders.OrderItem.merch_item?(item) ->
+        label =
+          if StickerShop.Orders.OrderItem.effective_product_type(item) == "art",
+            do: "Pièce",
+            else: "Article"
+
+        "#{label} · #{StickerShop.Catalog.format_price_cents(item.unit_price_cents)}"
 
       true ->
         format = Formats.get(item.format)

@@ -83,7 +83,8 @@ defmodule StickerShop.Printing.PdfGenerator do
         # XObjects utilisés uniquement sur cette page
         page_xobjects =
           page.items
-          |> Enum.map(& &1.sticker.image_path)
+          |> Enum.map(&(&1.sticker && &1.sticker.image_path))
+          |> Enum.reject(&is_nil/1)
           |> Enum.uniq()
           |> Enum.map(&Map.get(images_by_path, &1))
           |> Enum.reject(&is_nil/1)
@@ -211,9 +212,14 @@ defmodule StickerShop.Printing.PdfGenerator do
       pages
       |> Enum.flat_map(& &1.items)
       |> Enum.reduce(%{}, fn item, acc ->
-        path = item.sticker.image_path
-        dim = max(item.width_mm, item.height_mm)
-        Map.update(acc, path, dim, &max(&1, dim))
+        path = item.sticker && item.sticker.image_path
+
+        if is_binary(path) do
+          dim = max(item.width_mm, item.height_mm)
+          Map.update(acc, path, dim, &max(&1, dim))
+        else
+          acc
+        end
       end)
 
     max_dim_by_path
@@ -348,7 +354,7 @@ defmodule StickerShop.Printing.PdfGenerator do
 
     # 1. Image du sticker placée exactement à l'échelle 1:1 (avec rotation 90° si besoin)
     image_draw =
-      case Map.get(images_by_path, item.sticker.image_path) do
+      case item.sticker && Map.get(images_by_path, item.sticker.image_path) do
         %{ref_name: ref_name, width: img_w, height: img_h} ->
           if Map.get(item, :rotated?, false) do
             scale = min(item.height_mm / img_w, item.width_mm / img_h)

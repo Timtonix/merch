@@ -12,7 +12,7 @@ defmodule StickerShop.Orders.OrderNotifier do
   alias StickerShop.Catalog.Formats
   alias StickerShop.Mailer
   alias StickerShop.Orders
-  alias StickerShop.Orders.Order
+  alias StickerShop.Orders.{Order, OrderItem}
   alias StickerShop.Repo
 
   @default_pickup_instructions "Tes stickers sont prêts à l'atelier ! Contacte-moi ou passe me voir pour les récupérer."
@@ -466,7 +466,7 @@ defmodule StickerShop.Orders.OrderNotifier do
   defp render_items_rows_html(order_items) do
     Enum.map_join(order_items, "\n", fn item ->
       {label, dims} = item_format_info(item)
-      sticker_name = if item.sticker, do: item.sticker.name, else: "Sticker"
+      sticker_name = OrderItem.display_name(item)
       unit_price = Catalog.format_price_cents(item.unit_price_cents)
       line_total = Catalog.format_price_cents(item.quantity * item.unit_price_cents)
 
@@ -510,7 +510,7 @@ defmodule StickerShop.Orders.OrderNotifier do
   defp render_items_text(order_items) do
     Enum.map_join(order_items, "\n", fn item ->
       {label, dims} = item_format_info(item)
-      sticker_name = if item.sticker, do: item.sticker.name, else: "Sticker"
+      sticker_name = OrderItem.display_name(item)
       unit_price = Catalog.format_price_cents(item.unit_price_cents)
       line_total = Catalog.format_price_cents(item.quantity * item.unit_price_cents)
 
@@ -529,12 +529,18 @@ defmodule StickerShop.Orders.OrderNotifier do
   end
 
   defp item_format_info(item) do
-    if item.sticker && StickerShop.Catalog.Sticker.merch_item?(item.sticker) do
-      fmt = Formats.get_for_sticker(item.sticker, item.format || Formats.default_id())
-      {fmt.label, fmt.dimensions_label}
-    else
-      format = Formats.get(item.format || Formats.default_id())
-      {format.label, format.dimensions_label}
+    cond do
+      item.sticker && StickerShop.Catalog.Sticker.merch_item?(item.sticker) ->
+        fmt = Formats.get_for_sticker(item.sticker, item.format || Formats.default_id())
+        {fmt.label, fmt.dimensions_label}
+
+      OrderItem.merch_item?(item) ->
+        label = if OrderItem.effective_product_type(item) == "art", do: "Pièce", else: "Article"
+        {label, ""}
+
+      true ->
+        format = Formats.get(item.format || Formats.default_id())
+        {format.label, format.dimensions_label}
     end
   end
 

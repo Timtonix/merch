@@ -52,6 +52,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
       |> assign(:admin_sticker_category, "all")
       |> assign(:all_tags, all_tags)
       |> assign(:active_admin_sticker, nil)
+      |> assign(:active_blocking_orders_count, 0)
       |> assign(:active_merch_orders, [])
       |> assign(:active_order_item_preview, nil)
       |> assign(:active_admin_image_preview, nil)
@@ -201,6 +202,22 @@ defmodule StickerShopWeb.Admin.OrderLive do
        )
        |> refresh_all()}
     else
+      {:error, :sticker_deleted} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Impossible de réactiver cette commande : un article a été supprimé du catalogue."
+         )}
+
+      {:error, {:out_of_stock, item_name}} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Impossible de réactiver : stock insuffisant pour « #{item_name} »."
+         )}
+
       _ ->
         {:noreply, put_flash(socket, :error, "Impossible de mettre à jour le statut.")}
     end
@@ -308,7 +325,8 @@ defmodule StickerShopWeb.Admin.OrderLive do
          {iid, ""} <- Integer.parse(raw_iid),
          order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == oid)),
          item when not is_nil(item) <- Enum.find(order.order_items, &(&1.id == iid)) do
-      full_sticker = Catalog.get_sticker(item.sticker_id) || item.sticker
+      full_sticker =
+        if item.sticker_id, do: Catalog.get_sticker(item.sticker_id) || item.sticker, else: nil
 
       {:noreply,
        assign(socket, :active_order_item_preview, %{
@@ -399,6 +417,13 @@ defmodule StickerShopWeb.Admin.OrderLive do
   def handle_event(event, params, socket) when event in @promo_events do
     PromoHandlers.handle_event(event, params, socket)
   end
+
+  @impl true
+  def handle_info(:refresh_admin_orders, socket) do
+    {:noreply, refresh_all(socket)}
+  end
+
+  def handle_info(_msg, socket), do: {:noreply, socket}
 
   defp refresh_stats(socket) do
     stats = Orders.dashboard_stats()

@@ -288,6 +288,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
      socket
      |> cancel_modal_uploads()
      |> assign(:active_admin_sticker, nil)
+     |> assign(:active_blocking_orders_count, 0)
      |> assign(:active_merch_orders, [])
      |> assign(:edit_sticker_form, nil)}
   end
@@ -354,14 +355,25 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
               do: "Article supprimé du catalogue.",
               else: "Sticker supprimé du catalogue."
 
+          send(self(), :refresh_admin_orders)
+
           {:noreply,
            socket
            |> cancel_modal_uploads()
            |> put_flash(:info, msg)
            |> assign(:active_admin_sticker, nil)
+           |> assign(:active_blocking_orders_count, 0)
            |> assign(:active_merch_orders, [])
            |> assign(:edit_sticker_form, nil)
            |> refresh_stickers()}
+
+        {:error, {:active_orders, count}} ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Impossible de supprimer cet article : #{count} commande(s) active(s) y sont encore associées. Désactive-le en attendant."
+           )}
 
         {:error, _changeset} ->
           {:noreply,
@@ -407,6 +419,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
      socket
      |> cancel_modal_uploads()
      |> assign(:active_admin_sticker, nil)
+     |> assign(:active_blocking_orders_count, 0)
      |> assign(:active_merch_orders, [])
      |> assign(:edit_sticker_form, nil)}
   end
@@ -1205,8 +1218,11 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         []
       end
 
+    blocking_count = Catalog.active_blocking_orders_count(sticker)
+
     socket
     |> assign(:active_admin_sticker, sticker)
+    |> assign(:active_blocking_orders_count, blocking_count)
     |> assign(:active_merch_orders, merch_orders)
     |> assign(:edit_sticker_form, to_form(edit_params, as: :edit_sticker))
   end
@@ -1264,6 +1280,13 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
         []
       end
 
+    active_blocking_orders_count =
+      if active_sticker do
+        Catalog.active_blocking_orders_count(active_sticker)
+      else
+        0
+      end
+
     socket
     |> assign(:stickers, stickers)
     |> assign(:merch_items, merch_items)
@@ -1272,6 +1295,7 @@ defmodule StickerShopWeb.Admin.CatalogHandlers do
     |> assign(:pending_custom_submissions, pending_custom_submissions)
     |> assign(:filtered_admin_stickers, filtered)
     |> assign(:active_admin_sticker, active_sticker)
+    |> assign(:active_blocking_orders_count, active_blocking_orders_count)
     |> assign(:active_merch_orders, active_merch_orders)
   end
 

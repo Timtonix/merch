@@ -976,4 +976,52 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert Orders.get_order!(order1.id).status == :printed
     assert Orders.get_order!(merch_order.id).status == :pending
   end
+
+  test "deletes merch item with only cancelled orders from admin modal and displays 'Image non disponible' on order card",
+       %{conn: conn} do
+    {:ok, lino} =
+      Catalog.create_sticker(%{
+        name: "Lino Annulable",
+        product_type: "art",
+        unit_price_cents: 1500,
+        stock_quantity: 1,
+        image_path: "/images/insantifa.png"
+      })
+
+    {:ok, merch_order} =
+      Orders.create_order(
+        %{customer_name: "Sacha Test", customer_email: "sacha@example.com"},
+        [%{sticker_id: lino.id, quantity: 1}]
+      )
+
+    [item] = merch_order.order_items
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin?tab=merch")
+
+    # Commande active (:pending) -> bouton Supprimer désactivé dans la modale
+    view |> element("#admin-merch-tile-#{lino.id}") |> render_click()
+    assert has_element?(view, "#delete-sticker-#{lino.id}[disabled]")
+    assert has_element?(view, "#delete-sticker-#{lino.id}", "1 cmd active")
+
+    # Annule la commande -> suppression devient possible
+    {:ok, _} = Orders.update_order_status(merch_order, :cancelled)
+    view |> element("#close-admin-sticker-modal-btn") |> render_click()
+    view |> element("#admin-merch-tile-#{lino.id}") |> render_click()
+    refute has_element?(view, "#delete-sticker-#{lino.id}[disabled]")
+
+    view |> element("#delete-sticker-#{lino.id}") |> render_click()
+    refute has_element?(view, "#admin-sticker-modal")
+    assert is_nil(Catalog.get_sticker(lino.id))
+
+    # Onglet Commandes -> affiche le nom, badge Supprimé et Image non dispo + aperçu sans crash
+    view |> element("#tab-orders-btn") |> render_click()
+    view |> element("#filter-status-merch") |> render_click()
+    assert has_element?(view, "#order-card-#{merch_order.id}", "Lino Annulable")
+    assert has_element?(view, "#order-card-#{merch_order.id}", "Supprimé")
+    assert has_element?(view, "#preview-order-item-#{item.id}", "Image non dispo")
+
+    view |> element("#preview-order-item-#{item.id}") |> render_click()
+    assert has_element?(view, "#admin-order-item-preview-modal", "Image non disponible")
+  end
 end

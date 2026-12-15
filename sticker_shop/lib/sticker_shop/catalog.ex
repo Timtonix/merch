@@ -6,6 +6,7 @@ defmodule StickerShop.Catalog do
   import Ecto.Query, warn: false
   alias StickerShop.Repo
   alias StickerShop.Catalog.{BonusSticker, Category, ProductVariant, Sticker}
+  alias StickerShop.Orders.OrderItem
 
   def broadcast_catalog_updated do
     Phoenix.PubSub.broadcast(StickerShop.PubSub, "catalog:updates", :catalog_updated)
@@ -348,13 +349,60 @@ defmodule StickerShop.Catalog do
     update_sticker(sticker, %{active: !sticker.active})
   end
 
+  def blocking_order_statuses(%Sticker{} = sticker) do
+    if Sticker.merch_item?(sticker) do
+      [:pending, :confirmed, :printed]
+    else
+      [:pending, :confirmed]
+    end
+  end
+
+  def active_blocking_orders_count(%Sticker{} = sticker) do
+    statuses = blocking_order_statuses(sticker)
+
+    Repo.one(
+      from oi in OrderItem,
+        join: o in assoc(oi, :order),
+        where: oi.sticker_id == ^sticker.id and o.status in ^statuses,
+        select: count(o.id, :distinct)
+    ) || 0
+  end
+
   def delete_sticker(%Sticker{} = sticker) do
-    case sticker
-         |> Ecto.Changeset.change()
-         |> Ecto.Changeset.no_assoc_constraint(:order_items,
-           message: "des commandes sont associées à ce sticker"
-         )
-         |> Repo.delete() do
+    result =
+      Repo.transaction(fn ->
+        active_count = active_blocking_orders_count(sticker)
+
+        if active_count > 0 do
+          Repo.rollback({:active_orders, active_count})
+        end
+
+        now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+        from(oi in OrderItem, where: oi.sticker_id == ^sticker.id)
+        |> Repo.update_all(
+          set: [
+            sticker_name: sticker.name,
+            product_type: sticker.product_type || "sticker",
+            variant_image_path: nil,
+            updated_at: now
+          ]
+        )
+
+        if Sticker.merch_item?(sticker) and is_integer(sticker.unit_cost_cents) do
+          from(oi in OrderItem,
+            where: oi.sticker_id == ^sticker.id and is_nil(oi.unit_cost_cents)
+          )
+          |> Repo.update_all(set: [unit_cost_cents: sticker.unit_cost_cents, updated_at: now])
+        end
+
+        case Repo.delete(sticker) do
+          {:ok, deleted} -> deleted
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
       {:ok, deleted} ->
         broadcast_catalog_updated()
         {:ok, deleted}

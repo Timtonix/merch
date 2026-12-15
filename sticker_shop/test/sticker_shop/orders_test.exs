@@ -684,5 +684,68 @@ defmodule StickerShop.OrdersTest do
       assert [linked_oi] = Orders.list_orders_for_sticker(lino.id)
       assert linked_oi.order.id == merch_order.id
     end
+
+    test "preserves stats, emails, SheetPacker, and blocks reactivation after deleting an ordered product" do
+      {:ok, sticker} =
+        Catalog.create_sticker(%{
+          name: "Sticker Éphémère",
+          unit_price_cents: 100,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Éphémère",
+          product_type: "art",
+          unit_price_cents: 2000,
+          unit_cost_cents: 500,
+          stock_quantity: 1,
+          image_path: "/images/insantifa.png"
+        })
+
+      {:ok, order} =
+        Orders.create_order(
+          %{customer_name: "Paul", customer_email: "paul@example.com"},
+          [%{sticker_id: sticker.id, quantity: 2}, %{sticker_id: lino.id, quantity: 1}]
+        )
+
+      {:ok, fulfilled} = Orders.update_order_status(order, :fulfilled)
+      {:ok, _} = Catalog.delete_sticker(lino)
+      {:ok, _} = Catalog.delete_sticker(sticker)
+
+      reloaded = Orders.get_order!(fulfilled.id)
+      assert Orders.has_merch?(reloaded)
+      assert Orders.has_stickers?(reloaded)
+      assert length(Orders.list_orders(type: :merch)) == 1
+
+      stats = Orders.dashboard_stats()
+      assert stats.cost_summary.merch_cost_cents == 500
+
+      assert {:ok, _} = StickerShop.Orders.OrderNotifier.deliver_order_confirmation(reloaded)
+      packed = StickerShop.Printing.SheetPacker.pack_orders([reloaded])
+      assert packed.total_items == 0
+
+      # Commande annulée dont l'article est supprimé : la réactivation doit échouer proprement
+      {:ok, lino2} =
+        Catalog.create_sticker(%{
+          name: "Lino Annulé",
+          product_type: "art",
+          unit_price_cents: 1000,
+          stock_quantity: 1,
+          image_path: "/images/insantifa.png"
+        })
+
+      {:ok, order2} =
+        Orders.create_order(
+          %{customer_name: "Nadia", customer_email: "nadia@example.com"},
+          [%{sticker_id: lino2.id, quantity: 1}]
+        )
+
+      {:ok, cancelled} = Orders.update_order_status(order2, :cancelled)
+      {:ok, _} = Catalog.delete_sticker(lino2)
+      assert {:error, :sticker_deleted} = Orders.update_order_status(cancelled, :pending)
+    end
   end
 end

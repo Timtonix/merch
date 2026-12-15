@@ -35,7 +35,9 @@ defmodule StickerShop.Printing.SheetPacker do
       |> Enum.flat_map(fn order ->
         order.order_items
         |> Enum.filter(fn item ->
-          is_nil(item.sticker) or Map.get(item.sticker, :product_type, "sticker") == "sticker"
+          item.sticker != nil and
+            Map.get(item.sticker, :product_type, "sticker") == "sticker" and
+            is_binary(Map.get(item.sticker, :image_path))
         end)
         |> Enum.flat_map(fn item ->
           format_id = item.format || Formats.default_id()

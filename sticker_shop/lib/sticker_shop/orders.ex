@@ -16,13 +16,13 @@ defmodule StickerShop.Orders do
   @usable_a4_area_mm2 202.0 * 286.0
 
   def has_merch?(%Order{order_items: items}) when is_list(items) do
-    Enum.any?(items, &(&1.sticker && Sticker.merch_item?(&1.sticker)))
+    Enum.any?(items, &OrderItem.merch_item?/1)
   end
 
   def has_merch?(_), do: false
 
   def has_stickers?(%Order{order_items: items}) when is_list(items) do
-    Enum.any?(items, &(&1.sticker && not Sticker.merch_item?(&1.sticker)))
+    Enum.any?(items, &(not OrderItem.merch_item?(&1)))
   end
 
   def has_stickers?(_), do: false
@@ -61,8 +61,8 @@ defmodule StickerShop.Orders do
       {:type, :merch}, query ->
         merch_ids =
           from oi in OrderItem,
-            join: s in assoc(oi, :sticker),
-            where: s.product_type in ["art", "merch"],
+            left_join: s in assoc(oi, :sticker),
+            where: coalesce(s.product_type, oi.product_type) in ["art", "merch"],
             select: oi.order_id
 
         from q in query, where: q.id in subquery(merch_ids)
@@ -272,6 +272,8 @@ defmodule StickerShop.Orders do
         %{
           order_id: order.id,
           sticker_id: item.sticker_id,
+          sticker_name: item.sticker.name,
+          product_type: item.sticker.product_type || "sticker",
           variant_id: item.variant_id,
           variant_label: item.variant_label,
           variant_image_path: item.variant_image_path,
@@ -477,8 +479,11 @@ defmodule StickerShop.Orders do
       Enum.reduce(non_cancelled, 0, fn order, acc ->
         order_merch =
           Enum.reduce(order.order_items || [], 0, fn item, item_acc ->
-            if item.sticker && Sticker.merch_item?(item.sticker) do
-              unit_cost = Map.get(item, :unit_cost_cents) || item.sticker.unit_cost_cents || 0
+            if OrderItem.merch_item?(item) do
+              unit_cost =
+                Map.get(item, :unit_cost_cents) ||
+                  (item.sticker && item.sticker.unit_cost_cents) || 0
+
               item_acc + item.quantity * unit_cost
             else
               item_acc
@@ -533,8 +538,11 @@ defmodule StickerShop.Orders do
     else
       {sticker_area_mm2, merch_cost} =
         Enum.reduce(items, {0.0, 0}, fn item, {area_acc, merch_acc} ->
-          if item.sticker && Sticker.merch_item?(item.sticker) do
-            unit_cost = Map.get(item, :unit_cost_cents) || item.sticker.unit_cost_cents || 0
+          if OrderItem.merch_item?(item) do
+            unit_cost =
+              Map.get(item, :unit_cost_cents) ||
+                (item.sticker && item.sticker.unit_cost_cents) || 0
+
             {area_acc, merch_acc + item.quantity * unit_cost}
           else
             item_area_mm2 =
@@ -542,7 +550,11 @@ defmodule StickerShop.Orders do
                 @usable_a4_area_mm2
               else
                 {def_w, def_h} =
-                  Formats.dimensions_for(item.sticker, item.format || Formats.default_id())
+                  if item.sticker do
+                    Formats.dimensions_for(item.sticker, item.format || Formats.default_id())
+                  else
+                    {item.width_mm || 60, item.height_mm || 60}
+                  end
 
                 w = (item.width_mm || def_w || 60) * 1.0
                 h = (item.height_mm || def_h || 60) * 1.0
@@ -614,25 +626,41 @@ defmodule StickerShop.Orders do
   end
 
   defp reserve_order_items_stock(repo, order_items) when is_list(order_items) do
-    validated_like =
-      Enum.map(order_items, fn item ->
-        sticker = item.sticker || Catalog.get_sticker!(item.sticker_id)
+    order_items
+    |> Enum.reduce_while({:ok, []}, fn item, {:ok, acc} ->
+      sticker =
+        if is_nil(item.sticker_id) do
+          nil
+        else
+          repo.get(Sticker, item.sticker_id)
+        end
 
-        %{
+      if is_nil(sticker) do
+        {:halt, {:error, :sticker_deleted}}
+      else
+        entry = %{
           sticker: sticker,
           sticker_id: item.sticker_id,
           variant_id: item.variant_id,
           variant_label: item.variant_label,
           quantity: item.quantity
         }
-      end)
 
-    reserve_items_stock(repo, validated_like)
+        {:cont, {:ok, [entry | acc]}}
+      end
+    end)
+    |> case do
+      {:ok, validated_like} -> reserve_items_stock(repo, Enum.reverse(validated_like))
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp restore_order_stock(repo, %Order{order_items: items}) when is_list(items) do
     Enum.each(items, fn item ->
       cond do
+        is_nil(item.sticker_id) ->
+          :ok
+
         not is_nil(item.variant_id) ->
           repo.update_all(
             from(v in ProductVariant, where: v.id == ^item.variant_id),
@@ -917,8 +945,10 @@ defmodule StickerShop.Orders do
       Repo.one(
         from oi in OrderItem,
           join: o in assoc(oi, :order),
-          join: s in assoc(oi, :sticker),
-          where: o.status != :cancelled and s.product_type in ["art", "merch"],
+          left_join: s in assoc(oi, :sticker),
+          where:
+            o.status != :cancelled and
+              coalesce(s.product_type, oi.product_type) in ["art", "merch"],
           select:
             coalesce(
               sum(oi.quantity * coalesce(oi.unit_cost_cents, coalesce(s.unit_cost_cents, 0))),
@@ -931,8 +961,8 @@ defmodule StickerShop.Orders do
       Repo.one(
         from o in Order,
           join: oi in assoc(o, :order_items),
-          join: s in assoc(oi, :sticker),
-          where: s.product_type in ["art", "merch"],
+          left_join: s in assoc(oi, :sticker),
+          where: coalesce(s.product_type, oi.product_type) in ["art", "merch"],
           select: count(o.id, :distinct)
       )
       |> to_int()
@@ -941,8 +971,10 @@ defmodule StickerShop.Orders do
       Repo.one(
         from o in Order,
           join: oi in assoc(o, :order_items),
-          join: s in assoc(oi, :sticker),
-          where: o.status == :pending and s.product_type in ["art", "merch"],
+          left_join: s in assoc(oi, :sticker),
+          where:
+            o.status == :pending and
+              coalesce(s.product_type, oi.product_type) in ["art", "merch"],
           select: count(o.id, :distinct)
       )
       |> to_int()
@@ -951,8 +983,8 @@ defmodule StickerShop.Orders do
       Repo.one(
         from o in Order,
           join: oi in assoc(o, :order_items),
-          join: s in assoc(oi, :sticker),
-          where: o.status == :pending and s.product_type == "sticker",
+          left_join: s in assoc(oi, :sticker),
+          where: o.status == :pending and coalesce(s.product_type, oi.product_type) == "sticker",
           select: count(o.id, :distinct)
       )
       |> to_int()
@@ -1013,7 +1045,7 @@ defmodule StickerShop.Orders do
     Enum.reduce(orders, 0, fn order, acc ->
       order_count =
         Enum.reduce(order.order_items || [], 0, fn item, item_acc ->
-          if item.sticker && Sticker.merch_item?(item.sticker) do
+          if OrderItem.merch_item?(item) do
             item_acc
           else
             item_acc + item.quantity

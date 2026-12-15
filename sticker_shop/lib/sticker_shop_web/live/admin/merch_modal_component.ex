@@ -8,6 +8,7 @@ defmodule StickerShopWeb.Admin.MerchModalComponent do
   alias StickerShop.Catalog.Sticker
 
   attr :active_admin_sticker, :any, required: true
+  attr :active_blocking_orders_count, :integer, default: 0
   attr :active_merch_orders, :any, required: true
   attr :all_tags, :any, required: true
   attr :edit_sticker_form, :any, required: true
@@ -765,11 +766,35 @@ defmodule StickerShopWeb.Admin.MerchModalComponent do
             type="button"
             phx-click="delete_sticker"
             phx-value-id={sticker.id}
-            data-confirm={"Supprimer définitivement « #{sticker.name} » ?"}
-            class="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
+            disabled={@active_blocking_orders_count > 0}
+            title={
+              if(@active_blocking_orders_count > 0,
+                do:
+                  "Impossible de supprimer : #{@active_blocking_orders_count} commande(s) active(s) en cours",
+                else: "Supprimer définitivement"
+              )
+            }
+            data-confirm={"Supprimer définitivement « #{sticker.name} » ? Les anciennes commandes garderont son nom avec « Image non disponible »."}
+            class={[
+              "inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition",
+              if(@active_blocking_orders_count > 0,
+                do:
+                  "cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-500",
+                else:
+                  "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
+              )
+            ]}
           >
-            <.icon name="hero-trash" class="size-4" />
-            <span>Supprimer</span>
+            <.icon
+              name={if(@active_blocking_orders_count > 0, do: "hero-lock-closed", else: "hero-trash")}
+              class="size-4"
+            />
+            <span>
+              {if(@active_blocking_orders_count > 0,
+                do: "Supprimer (#{@active_blocking_orders_count} cmd active)",
+                else: "Supprimer"
+              )}
+            </span>
           </button>
         </div>
       </div>

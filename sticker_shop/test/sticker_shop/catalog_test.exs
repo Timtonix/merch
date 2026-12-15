@@ -302,6 +302,74 @@ defmodule StickerShop.CatalogTest do
 
       assert without_extras.extra_images == []
     end
+
+    test "delete_sticker/1 follows Option A: blocks active orders, allows deletion on fulfilled/cancelled (and printed stickers), and snapshots order_items" do
+      {:ok, s1} =
+        Catalog.create_sticker(%{
+          name: "Sticker Option A",
+          unit_price_cents: 20,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, s2} =
+        Catalog.create_sticker(%{
+          name: "Sticker Second",
+          unit_price_cents: 20,
+          image_path: "/images/stickers/hex.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, lino} =
+        Catalog.create_sticker(%{
+          name: "Lino Option A",
+          product_type: "art",
+          unit_price_cents: 1500,
+          unit_cost_cents: 300,
+          unique_variants: true,
+          image_path: "/images/insantifa.png"
+        })
+
+      {:ok, [v1]} = Catalog.create_variants_for_sticker(lino, ["/images/insantifa.png"])
+
+      {:ok, order} =
+        StickerShop.Orders.create_order(
+          %{customer_name: "Alice", customer_email: "alice@example.com"},
+          [
+            %{sticker_id: s1.id, quantity: 1},
+            %{sticker_id: s2.id, quantity: 1},
+            %{sticker_id: lino.id, variant_id: v1.id, quantity: 1}
+          ]
+        )
+
+      # En attente (:pending) : bloque les deux
+      assert {:error, {:active_orders, 1}} = Catalog.delete_sticker(s1)
+      assert {:error, {:active_orders, 1}} = Catalog.delete_sticker(lino)
+
+      # Imprimée/Prête (:printed) : sticker débloqué, merch toujours bloqué (Option A)
+      {:ok, printed_order} = StickerShop.Orders.update_order_status(order, :printed)
+      assert {:ok, _} = Catalog.delete_sticker(s1)
+      assert {:error, {:active_orders, 1}} = Catalog.delete_sticker(lino)
+
+      # Livrée (:fulfilled) : merch débloqué + suppression de s2 dans la même commande (pas de conflit unique index)
+      {:ok, _fulfilled_order} = StickerShop.Orders.update_order_status(printed_order, :fulfilled)
+      assert {:ok, _} = Catalog.delete_sticker(s2)
+      assert {:ok, _} = Catalog.delete_sticker(lino)
+
+      reloaded = StickerShop.Orders.get_order!(order.id)
+      assert length(reloaded.order_items) == 3
+
+      lino_oi = Enum.find(reloaded.order_items, &(&1.sticker_name == "Lino Option A"))
+      assert lino_oi.sticker_id == nil
+      assert lino_oi.sticker == nil
+      assert lino_oi.product_type == "art"
+      assert lino_oi.unit_cost_cents == 300
+      assert lino_oi.variant_image_path == nil
+      assert StickerShop.Orders.OrderItem.deleted_product?(lino_oi)
+      assert StickerShop.Orders.OrderItem.image_path(lino_oi) == nil
+    end
   end
 
   describe "formats" do

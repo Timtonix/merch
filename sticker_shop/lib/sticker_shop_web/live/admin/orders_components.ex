@@ -7,6 +7,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Sticker
   alias StickerShop.Orders
+  alias StickerShop.Orders.OrderItem
 
   attr :admin_order_search, :any, required: true
   attr :all_orders_count, :any, required: true
@@ -698,10 +699,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
 
         <!-- Détail des articles de la commande -->
         <% {merch_order_items, sticker_order_items} =
-          Enum.split_with(
-            order.order_items,
-            &(&1.sticker && Sticker.merch_item?(&1.sticker))
-          ) %>
+          Enum.split_with(order.order_items, &OrderItem.merch_item?/1) %>
 
         <div :if={merch_order_items != []} class="space-y-2">
           <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
@@ -712,39 +710,60 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               :for={item <- merch_order_items}
               class="flex items-start gap-3 overflow-hidden rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-2.5 dark:border-indigo-900/50 dark:bg-indigo-950/20"
             >
-              <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
+              <% deleted? = OrderItem.deleted_product?(item) %>
+              <% item_img = OrderItem.image_path(item) %>
+              <% item_name = OrderItem.display_name(item) %>
+              <% item_type = OrderItem.effective_product_type(item) %>
               <button
                 id={"preview-order-item-#{item.id}"}
                 type="button"
                 phx-click="open_order_item_preview"
                 phx-value-order_id={order.id}
                 phx-value-item_id={item.id}
-                title="Agrandir et comparer les tirages"
-                class="group relative size-20 shrink-0 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-2xs transition hover:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+                title={
+                  if(deleted?,
+                    do: "Article supprimé du catalogue",
+                    else: "Agrandir et comparer les tirages"
+                  )
+                }
+                class="group relative flex size-20 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-2xs transition hover:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
               >
-                <img
-                  src={Catalog.thumbnail_path(item_img)}
-                  onerror={"this.onerror=null;this.src='#{item_img}'"}
-                  alt={item.sticker.name}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-contain transition group-hover:scale-105"
-                />
-                <span class="absolute bottom-1 right-1 flex size-5 items-center justify-center rounded-full bg-zinc-900/80 text-white opacity-80 transition group-hover:opacity-100">
-                  <.icon name="hero-magnifying-glass-plus" class="size-3" />
-                </span>
+                <%= if item_img do %>
+                  <img
+                    src={Catalog.thumbnail_path(item_img)}
+                    onerror={"this.onerror=null;this.src='#{item_img}'"}
+                    alt={item_name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-contain transition group-hover:scale-105"
+                  />
+                  <span class="absolute bottom-1 right-1 flex size-5 items-center justify-center rounded-full bg-zinc-900/80 text-white opacity-80 transition group-hover:opacity-100">
+                    <.icon name="hero-magnifying-glass-plus" class="size-3" />
+                  </span>
+                <% else %>
+                  <.icon name="hero-photo" class="size-5 text-zinc-400" />
+                  <span class="mt-0.5 text-center text-[9px] font-semibold leading-tight text-zinc-400">
+                    Image non dispo
+                  </span>
+                <% end %>
               </button>
 
               <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex flex-wrap items-center gap-1">
                   <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                    {item.sticker.name}
+                    {item_name}
                   </p>
                   <span class="shrink-0 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                    {Sticker.product_type_label(item.sticker.product_type)}
+                    {Sticker.product_type_label(item_type)}
                   </span>
                   <span
-                    :if={item.sticker.preorder}
+                    :if={deleted?}
+                    class="shrink-0 rounded-full bg-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300"
+                  >
+                    Supprimé
+                  </span>
+                  <span
+                    :if={item.sticker && item.sticker.preorder}
                     class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                   >
                     Prévente
@@ -774,12 +793,13 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                     {Catalog.format_price_cents(item.unit_price_cents)}
                   </span>
                   <span
-                    :if={item.sticker.pay_what_you_want}
+                    :if={item.sticker && item.sticker.pay_what_you_want}
                     class="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                   >
                     Prix libre
                   </span>
                   <button
+                    :if={not deleted?}
                     type="button"
                     phx-click="open_admin_sticker_modal"
                     phx-value-id={item.sticker.id}
@@ -805,32 +825,44 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               :for={item <- sticker_order_items}
               class="flex items-center gap-2.5 overflow-hidden rounded-2xl border border-zinc-100 bg-zinc-50/60 p-2 dark:border-zinc-800 dark:bg-zinc-800/40"
             >
-              <% item_img = Map.get(item, :variant_image_path) || item.sticker.image_path %>
+              <% deleted? = OrderItem.deleted_product?(item) %>
+              <% item_img = OrderItem.image_path(item) %>
+              <% item_name = OrderItem.display_name(item) %>
               <button
                 id={"preview-order-item-#{item.id}"}
                 type="button"
                 phx-click="open_order_item_preview"
                 phx-value-order_id={order.id}
                 phx-value-item_id={item.id}
-                class="size-11 shrink-0 overflow-hidden rounded-xl bg-white p-1 drop-shadow-2xs transition hover:ring-2 hover:ring-zinc-400 dark:bg-zinc-900"
-                title="Agrandir"
+                class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 drop-shadow-2xs transition hover:ring-2 hover:ring-zinc-400 dark:bg-zinc-900"
+                title={if(deleted?, do: "Image non disponible", else: "Agrandir")}
               >
-                <img
-                  src={Catalog.thumbnail_path(item_img)}
-                  onerror={"this.onerror=null;this.src='#{item_img}'"}
-                  alt={item.sticker.name}
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-contain"
-                />
+                <%= if item_img do %>
+                  <img
+                    src={Catalog.thumbnail_path(item_img)}
+                    onerror={"this.onerror=null;this.src='#{item_img}'"}
+                    alt={item_name}
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-contain"
+                  />
+                <% else %>
+                  <.icon name="hero-photo" class="size-4 text-zinc-400" />
+                <% end %>
               </button>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1">
                   <p class="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                    {item.sticker.name}
+                    {item_name}
                   </p>
                   <span
-                    :if={item.sticker.custom}
+                    :if={deleted?}
+                    class="shrink-0 rounded-full bg-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300"
+                  >
+                    Supprimé
+                  </span>
+                  <span
+                    :if={item.sticker && item.sticker.custom}
                     class="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"
                   >
                     Perso
@@ -842,6 +874,9 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                   </span>
                   <span class="truncate text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
                     {item_format_label(item)}
+                  </span>
+                  <span :if={deleted?} class="text-[10px] italic text-zinc-400">
+                    · Image non dispo
                   </span>
                 </div>
               </div>
@@ -872,8 +907,9 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
     <% order = @preview.order %>
     <% item = @preview.item %>
     <% sticker = @preview.sticker %>
-    <% item_img = Map.get(item, :variant_image_path) || sticker.image_path %>
-    <% variants = Sticker.loaded_variants(sticker) %>
+    <% item_name = OrderItem.display_name(item) %>
+    <% item_img = if(sticker, do: Map.get(item, :variant_image_path) || sticker.image_path, else: nil) %>
+    <% variants = if(sticker, do: Sticker.loaded_variants(sticker), else: []) %>
     <div
       id="admin-order-item-preview-modal"
       role="dialog"
@@ -909,7 +945,13 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               </span>
             </div>
             <p class="mt-1 text-xs text-zinc-500">
-              {sticker.name}
+              {item_name}
+              <span
+                :if={is_nil(sticker)}
+                class="ml-1 rounded-full bg-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300"
+              >
+                Supprimé
+              </span>
               <span
                 :if={is_binary(item.variant_label) and item.variant_label != ""}
                 class="ml-1 rounded-md bg-violet-600 px-2 py-0.5 text-[11px] font-bold text-white"
@@ -921,7 +963,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               </span>
             </p>
             <p
-              :if={(item.variant && is_binary(item.variant.notes)) and item.variant.notes != ""}
+              :if={item.variant && is_binary(item.variant.notes) && item.variant.notes != ""}
               class="mt-1 text-xs italic text-zinc-600 dark:text-zinc-300"
             >
               Note tirage : {item.variant.notes}
@@ -939,13 +981,25 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
           </button>
         </div>
 
-        <div class="mt-4 flex max-h-[56dvh] items-center justify-center overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-100 p-3 dark:border-zinc-800 dark:bg-zinc-950">
-          <img
-            src={item_img}
-            alt={sticker.name}
-            class="max-h-[52dvh] max-w-full rounded-xl object-contain shadow-md"
-          />
-        </div>
+        <%= if item_img do %>
+          <div class="mt-4 flex max-h-[56dvh] items-center justify-center overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-100 p-3 dark:border-zinc-800 dark:bg-zinc-950">
+            <img
+              src={item_img}
+              alt={item_name}
+              class="max-h-[52dvh] max-w-full rounded-xl object-contain shadow-md"
+            />
+          </div>
+        <% else %>
+          <div class="mt-4 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-800/40">
+            <.icon name="hero-photo" class="size-10 text-zinc-400" />
+            <p class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+              Image non disponible
+            </p>
+            <p class="text-xs text-zinc-500">
+              Cet article a été supprimé définitivement du catalogue.
+            </p>
+          </div>
+        <% end %>
 
         <div
           :if={length(variants) > 1}

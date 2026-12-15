@@ -10,6 +10,8 @@ defmodule StickerShop.Orders.OrderItem do
     field :quantity, :integer
     field :unit_price_cents, :integer
     field :unit_cost_cents, :integer
+    field :sticker_name, :string
+    field :product_type, :string, default: "sticker"
     field :format, :string, default: "standard_6x6"
     field :width_mm, :integer, default: 60
     field :height_mm, :integer, default: 60
@@ -23,6 +25,28 @@ defmodule StickerShop.Orders.OrderItem do
     timestamps(type: :utc_datetime)
   end
 
+  def display_name(%{sticker: %{name: name}}) when is_binary(name) and name != "", do: name
+  def display_name(%{sticker_name: name}) when is_binary(name) and name != "", do: name
+  def display_name(_), do: "Article supprimé"
+
+  def effective_product_type(%{sticker: %{product_type: pt}}) when is_binary(pt), do: pt
+  def effective_product_type(%{product_type: pt}) when is_binary(pt), do: pt
+  def effective_product_type(_), do: "sticker"
+
+  def merch_item?(item), do: effective_product_type(item) in ["art", "merch"]
+
+  def deleted_product?(%{sticker_id: nil}), do: true
+  def deleted_product?(%{sticker: nil}), do: true
+  def deleted_product?(_), do: false
+
+  def image_path(item) do
+    if deleted_product?(item) do
+      nil
+    else
+      Map.get(item, :variant_image_path) || item.sticker.image_path
+    end
+  end
+
   @doc false
   def changeset(order_item, attrs) do
     order_item
@@ -31,6 +55,8 @@ defmodule StickerShop.Orders.OrderItem do
       :unit_price_cents,
       :unit_cost_cents,
       :sticker_id,
+      :sticker_name,
+      :product_type,
       :variant_id,
       :variant_label,
       :variant_image_path,
@@ -41,7 +67,6 @@ defmodule StickerShop.Orders.OrderItem do
     |> validate_required([
       :quantity,
       :unit_price_cents,
-      :sticker_id,
       :format,
       :width_mm,
       :height_mm
