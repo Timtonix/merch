@@ -43,6 +43,14 @@ export function loadImageElement(src) {
   });
 }
 
+export async function measureDataUrl(dataUrl) {
+  const img = await loadImageElement(dataUrl);
+  return {
+    width: img.naturalWidth || img.width || 1,
+    height: img.naturalHeight || img.height || 1,
+  };
+}
+
 export function encodeTransparentCanvas(canvas) {
   try {
     const webp = canvas.toDataURL("image/webp", 0.9);

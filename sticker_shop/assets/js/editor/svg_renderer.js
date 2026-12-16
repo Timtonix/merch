@@ -181,19 +181,56 @@ export function updateSubjectFilter() {
   this.fxGroup.setAttribute("filter", "url(#preview-subject-fx)");
 }
 
+const CIRCLE_DIAMETER = 780.0;
+const CONTAIN_INNER_DIAMETER = 770.0;
+
+export function computeImageBox(imgW, imgH, fitMode, bgRemoved) {
+  const w = typeof imgW === "number" && imgW > 0 ? imgW : 1.0;
+  const h = typeof imgH === "number" && imgH > 0 ? imgH : 1.0;
+
+  let scale;
+  if (fitMode === "contain" && bgRemoved) {
+    scale = CIRCLE_DIAMETER / Math.max(w, h);
+  } else if (fitMode === "contain") {
+    scale = CONTAIN_INNER_DIAMETER / Math.hypot(w, h);
+  } else {
+    scale = CIRCLE_DIAMETER / Math.min(w, h);
+  }
+
+  const boxW = w * scale;
+  const boxH = h * scale;
+  return {
+    x: 500.0 - boxW / 2.0,
+    y: 500.0 - boxH / 2.0,
+    width: boxW,
+    height: boxH,
+  };
+}
+
 export function renderSvg() {
   if (!this.stage) return;
   const s = this.state;
 
   const activeDataUrl = s.bgRemoved && s.cutoutDataUrl ? s.cutoutDataUrl : s.originalDataUrl;
-  const innerFill = s.bgRemoved ? s.innerBgColor : "#ffffff";
+  const innerFill = s.innerBgColor || "#ffffff";
   this.innerBgCircle.setAttribute("fill", innerFill);
   this.updateSubjectFilter();
 
   if (activeDataUrl) {
+    const [activeW, activeH] =
+      s.bgRemoved && s.cutoutDataUrl
+        ? [s.cutoutWidth, s.cutoutHeight]
+        : [s.originalWidth, s.originalHeight];
+    const fitMode = s.fitMode === "contain" || s.fitMode === "cover" ? s.fitMode : "cover";
+    const box = computeImageBox(activeW, activeH, fitMode, s.bgRemoved);
+
+    this.imageEl.setAttribute("x", box.x.toFixed(2));
+    this.imageEl.setAttribute("y", box.y.toFixed(2));
+    this.imageEl.setAttribute("width", box.width.toFixed(2));
+    this.imageEl.setAttribute("height", box.height.toFixed(2));
     this.imageEl.setAttribute("href", activeDataUrl);
     this.imageEl.setAttributeNS(XLINK_NS, "xlink:href", activeDataUrl);
-    this.imageEl.setAttribute("preserveAspectRatio", s.bgRemoved ? "xMidYMid meet" : "xMidYMid slice");
+    this.imageEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
     this.imageEl.setAttribute(
       "transform",
       `translate(${s.offsetX.toFixed(2)} ${s.offsetY.toFixed(2)}) translate(500 500) scale(${s.zoom.toFixed(3)}) translate(-500 -500)`

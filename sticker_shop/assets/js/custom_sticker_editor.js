@@ -1,5 +1,6 @@
 import {
   DraftStore,
+  DROP_DIRECTIONS,
   defaultEditorState,
   clamp,
 } from "./editor/draft_store";
@@ -10,6 +11,7 @@ import {
   fileToScaledDataUrl,
   scaleDataUrlForAi,
   cleanCutoutAlpha,
+  measureDataUrl,
   blobToDataUrl,
   dataUrlToBlob,
 } from "./editor/image_pipeline";
@@ -142,6 +144,7 @@ export const CustomStickerEditor = {
         zoom: s.zoom,
         offsetX: s.offsetX,
         offsetY: s.offsetY,
+        fitMode: s.fitMode,
         originalDataUrl: s.originalDataUrl,
         cutoutDataUrl: s.cutoutDataUrl,
         format: s.format,
@@ -186,14 +189,38 @@ export const CustomStickerEditor = {
         8
       ),
       zoom: clamp(parseFloat(draft.zoom) || 1.0, 0.4, 4.0),
-      offsetX: clamp(parseFloat(draft.offsetX) || 0, -400, 400),
-      offsetY: clamp(parseFloat(draft.offsetY) || 0, -400, 400),
+      offsetX: clamp(parseFloat(draft.offsetX) || 0, -1200, 1200),
+      offsetY: clamp(parseFloat(draft.offsetY) || 0, -1200, 1200),
+      fitMode: ["cover", "contain"].includes(draft.fitMode)
+        ? draft.fitMode
+        : draft.bgRemoved
+          ? "contain"
+          : "cover",
       originalDataUrl: typeof draft.originalDataUrl === "string" ? draft.originalDataUrl : null,
       cutoutDataUrl: typeof draft.cutoutDataUrl === "string" ? draft.cutoutDataUrl : null,
       format: typeof draft.format === "string" ? draft.format : "standard_6x6",
       customSizeMm: clamp(parseInt(draft.customSizeMm, 10) || 80, 20, 190),
       quantity: clamp(parseInt(draft.quantity, 10) || 1, 1, 99),
     });
+
+    if (this.state.originalDataUrl) {
+      try {
+        const dims = await measureDataUrl(this.state.originalDataUrl);
+        this.state.originalWidth = dims.width;
+        this.state.originalHeight = dims.height;
+      } catch (_e) {
+        // Fallback to default 1:1 dimensions
+      }
+    }
+    if (this.state.cutoutDataUrl) {
+      try {
+        const dims = await measureDataUrl(this.state.cutoutDataUrl);
+        this.state.cutoutWidth = dims.width;
+        this.state.cutoutHeight = dims.height;
+      } catch (_e) {
+        // Fallback to default 1:1 dimensions
+      }
+    }
 
     this.applyInputsFromState();
     this.syncUi();
@@ -249,11 +276,17 @@ export const CustomStickerEditor = {
 
     try {
       const dataUrl = await fileToScaledDataUrl(file, 1200);
+      const dims = await measureDataUrl(dataUrl);
       this.state.originalDataUrl = dataUrl;
+      this.state.originalWidth = dims.width;
+      this.state.originalHeight = dims.height;
       this.state.rawCutoutDataUrl = null;
       this.state.cutoutDataUrl = null;
+      this.state.cutoutWidth = null;
+      this.state.cutoutHeight = null;
       this.state.bgRemoved = false;
       this.state.dropShadowEnabled = false;
+      this.state.fitMode = "cover";
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
       this.state.offsetY = 0;
@@ -346,7 +379,11 @@ export const CustomStickerEditor = {
       const rawDataUrl = await blobToDataUrl(outBlob);
       this.state.rawCutoutDataUrl = rawDataUrl;
       this.state.cutoutDataUrl = await cleanCutoutAlpha(rawDataUrl, this.state.cutoutCleanup);
+      const cutoutDims = await measureDataUrl(this.state.cutoutDataUrl);
+      this.state.cutoutWidth = cutoutDims.width;
+      this.state.cutoutHeight = cutoutDims.height;
       this.state.bgRemoved = true;
+      this.state.fitMode = "contain";
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
       this.state.offsetY = 0;
@@ -411,13 +448,14 @@ export const CustomStickerEditor = {
         text_style: s.textStyle,
         text_outline_color: s.textOutlineColor,
         text_outline_width: s.textOutlineWidth,
-        inner_bg_color: s.bgRemoved ? s.innerBgColor : "#ffffff",
+        inner_bg_color: s.innerBgColor,
         font_size: s.fontSize,
         letter_spacing: s.letterSpacing,
         text_boldness: s.textBoldness,
         zoom: Number(s.zoom.toFixed(3)),
         offset_x: Number(s.offsetX.toFixed(2)),
         offset_y: Number(s.offsetY.toFixed(2)),
+        fit_mode: s.fitMode,
         bg_removed: s.bgRemoved,
         bw_filter: s.bwFilter,
         drop_shadow_enabled: s.bgRemoved && s.dropShadowEnabled,
@@ -642,13 +680,32 @@ export const CustomStickerEditor = {
       this.renderSvg();
     });
 
+    this.el.querySelectorAll("button[data-fit-mode]").forEach((btn) => {
+      on(btn, "click", () => {
+        const mode = btn.dataset.fitMode;
+        if (mode !== "cover" && mode !== "contain") return;
+        this.state.fitMode = mode;
+        this.state.zoom = 1.0;
+        this.state.offsetX = 0;
+        this.state.offsetY = 0;
+        this.syncUi();
+        this.renderSvg();
+        this.scheduleSaveDraft();
+      });
+    });
+
     on(this.removeBgBtn, "click", () => this.runBackgroundRemoval());
 
     on(this.restoreBgBtn, "click", () => {
       this.state.bgRemoved = false;
       this.state.dropShadowEnabled = false;
+      this.state.fitMode = "cover";
+      this.state.zoom = 1.0;
+      this.state.offsetX = 0;
+      this.state.offsetY = 0;
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     const onInnerBgColor = (e) => {
@@ -665,6 +722,7 @@ export const CustomStickerEditor = {
         this.state.innerBgColor = btn.dataset.bgSwatch;
         this.syncUi();
         this.renderSvg();
+        this.scheduleSaveDraft();
       });
     });
 
@@ -729,13 +787,13 @@ export const CustomStickerEditor = {
         const svgScale = rect.width > 0 ? 1000 / rect.width : 2.5;
         this.state.offsetX = clamp(
           this.state.offsetX + (e.clientX - prev.x) * svgScale,
-          -400,
-          400
+          -1200,
+          1200
         );
         this.state.offsetY = clamp(
           this.state.offsetY + (e.clientY - prev.y) * svgScale,
-          -400,
-          400
+          -1200,
+          1200
         );
         this.renderSvg();
       } else if (this.pointers.size === 2) {

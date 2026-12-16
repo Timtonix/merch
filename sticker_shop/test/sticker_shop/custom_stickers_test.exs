@@ -47,9 +47,15 @@ defmodule StickerShop.CustomStickersTest do
       # Default text_style is white (no red outline option anymore); default boldness has no stroke bloat
       assert svg =~ ~s(fill="#ffffff" stroke="none")
       refute svg =~ ~s(stroke="#dc2626")
-      # Not bg_removed -> inner circle stays #ffffff and image fills edge-to-edge (slice)
-      assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#ffffff" />)
-      assert svg =~ ~s(preserveAspectRatio="xMidYMid slice")
+
+      # Custom inner_bg_color is always applied (even without bg_removed) and image uses meet without pre-slicing
+      assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#ec4899" />)
+      assert svg =~ ~s(x="110.00")
+      assert svg =~ ~s(y="110.00")
+      assert svg =~ ~s(width="780.00")
+      assert svg =~ ~s(height="780.00")
+      assert svg =~ ~s(preserveAspectRatio="xMidYMid meet")
+      refute svg =~ ~s(preserveAspectRatio="xMidYMid slice")
       # XML escaped user characters
       assert svg =~ ">&amp;<"
       assert svg =~ ">&lt;<"
@@ -222,6 +228,90 @@ defmodule StickerShop.CustomStickersTest do
       assert svg =~ ~s(<feFlood flood-color="#ff0000")
       assert svg =~ ~s(<feOffset in="silhouette" dx="19" dy="-12")
       assert svg =~ ~s{<g filter="url(#subject-fx)">}
+    end
+
+    test "preserves natural aspect ratio for portrait and landscape photos in cover mode without pre-slicing" do
+      {:ok, portrait} = Image.new(100, 200, color: :red)
+      {:ok, top_blue} = Image.new(100, 50, color: :blue)
+      {:ok, two_tone} = Image.compose(portrait, top_blue, x: 0, y: 0)
+      {:ok, two_tone_png} = Image.write(two_tone, :memory, suffix: ".png")
+      two_tone_uri = "data:image/png;base64," <> Base.encode64(two_tone_png)
+
+      svg_portrait =
+        SvgBuilder.build(
+          %{fit_mode: "cover", bg_removed: false, offset_y: 390.0},
+          two_tone_uri
+        )
+
+      assert svg_portrait =~ ~s(x="110.00")
+      assert svg_portrait =~ ~s(y="-280.00")
+      assert svg_portrait =~ ~s(width="780.00")
+      assert svg_portrait =~ ~s(height="1560.00")
+      assert svg_portrait =~ ~s(preserveAspectRatio="xMidYMid meet")
+      refute svg_portrait =~ ~s(preserveAspectRatio="xMidYMid slice")
+
+      out_png =
+        Path.join(
+          System.tmp_dir!(),
+          "custom_portrait_pan_#{System.unique_integer([:positive])}.png"
+        )
+
+      on_exit(fn -> File.rm(out_png) end)
+
+      assert {:ok, ^out_png} = Renderer.render_png(svg_portrait, out_png, 1000)
+      {:ok, rendered} = Image.open(out_png)
+
+      # Top interior of circle (around y=150..250, x=450..550) should show the panned top blue band!
+      {:ok, top_crop} = Image.crop(rendered, 450, 150, 100, 100)
+      {:ok, top_rgba} = Vix.Vips.Image.write_to_binary(top_crop)
+      pixels = top_rgba |> :binary.bin_to_list() |> Enum.chunk_every(4)
+      blue_px = Enum.count(pixels, fn [r, _g, b, a] -> a > 200 and b > 180 and r < 60 end)
+      assert blue_px > 5000
+
+      svg_landscape =
+        SvgBuilder.build(
+          %{fit_mode: "cover", bg_removed: false},
+          valid_png_data_url(),
+          image_dimensions: {200, 100}
+        )
+
+      assert svg_landscape =~ ~s(x="-280.00")
+      assert svg_landscape =~ ~s(y="110.00")
+      assert svg_landscape =~ ~s(width="1560.00")
+      assert svg_landscape =~ ~s(height="780.00")
+    end
+
+    test "inscribes rectangular photo inside circle in contain mode without bg_removed and applies inner_bg_color" do
+      svg =
+        SvgBuilder.build(
+          %{fit_mode: "contain", bg_removed: false, inner_bg_color: "#2563eb"},
+          valid_png_data_url(),
+          image_dimensions: {400, 300}
+        )
+
+      # 400x300 -> hypot=500 -> scale=770/500=1.54 -> box=616.00 x 462.00
+      assert svg =~ ~s(<circle cx="500" cy="500" r="390" fill="#2563eb" />)
+      assert svg =~ ~s(x="192.00")
+      assert svg =~ ~s(y="269.00")
+      assert svg =~ ~s(width="616.00")
+      assert svg =~ ~s(height="462.00")
+      assert svg =~ ~s(preserveAspectRatio="xMidYMid meet")
+    end
+
+    test "CustomSticker changeset keeps inner_bg_color when bg_removed is false and allows offsets up to +-1200" do
+      cs =
+        CustomSticker.changeset(%CustomSticker{}, %{
+          public_token: "tok_contain_1234",
+          source_image_path: "/a.png",
+          rendered_image_path: "/b.png",
+          bg_removed: false,
+          inner_bg_color: "#2563eb",
+          offset_x: -1150.0,
+          offset_y: 1150.0
+        })
+
+      assert cs.valid?
+      assert Ecto.Changeset.get_field(cs, :inner_bg_color) == "#2563eb"
     end
   end
 

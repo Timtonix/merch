@@ -206,6 +206,31 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   <.icon name="hero-plus" class="size-3.5" />
                 </button>
               </div>
+
+              <div id="custom-fit-mode-controls" class="grid grid-cols-2 gap-1.5 pt-1">
+                <button
+                  id="custom-fit-cover-btn"
+                  type="button"
+                  data-fit-mode="cover"
+                  disabled
+                  aria-pressed="true"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-900 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-white transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:border-white dark:bg-white dark:text-zinc-900"
+                >
+                  <.icon name="hero-arrows-pointing-out" class="size-3.5" />
+                  <span>Remplir le rond</span>
+                </button>
+                <button
+                  id="custom-fit-contain-btn"
+                  type="button"
+                  data-fit-mode="contain"
+                  disabled
+                  aria-pressed="false"
+                  class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 transition hover:bg-zinc-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <.icon name="hero-arrows-pointing-in" class="size-3.5" />
+                  <span>Tout afficher</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -404,13 +429,13 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 </div>
               </div>
 
-              <!-- Couleur de fond du disque central (uniquement si photo détourée) -->
+              <%!-- Couleur de fond du disque central --%>
               <div
                 id="custom-bg-color-section"
                 class="hidden space-y-2 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40"
               >
                 <span class="block text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-                  Couleur de fond derrière le sujet détouré :
+                  Couleur de fond du disque :
                 </span>
                 <div class="flex flex-wrap items-center gap-2">
                   <button

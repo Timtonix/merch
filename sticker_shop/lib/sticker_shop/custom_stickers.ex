@@ -94,7 +94,13 @@ defmodule StickerShop.CustomStickers do
       rendered_web_path = "/uploads/stickers/#{png_filename}"
 
       canonical_uri = "data:#{mime};base64,#{Base.encode64(source_binary)}"
-      svg_binary = SvgBuilder.build(params, canonical_uri, size_px: @rendered_size_px)
+      dims = SvgBuilder.extract_dimensions(source_binary)
+
+      svg_binary =
+        SvgBuilder.build(params, canonical_uri,
+          size_px: @rendered_size_px,
+          image_dimensions: dims
+        )
 
       try do
         File.mkdir_p!(primary_dir)

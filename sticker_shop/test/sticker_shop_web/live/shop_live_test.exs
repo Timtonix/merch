@@ -623,6 +623,8 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(view, "#custom-sticker-editor")
     assert has_element?(view, "#custom-svg-stage")
     assert has_element?(view, "#custom-remove-bg-btn")
+    assert has_element?(view, "#custom-fit-cover-btn")
+    assert has_element?(view, "#custom-fit-contain-btn")
 
     # Vérifie la suppression de blanc+contour rouge, l'empilement Taille/Espacement et le nettoyage des textes inutiles
     refute has_element?(view, "[data-text-style='white_red_outline']")

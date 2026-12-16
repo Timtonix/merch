@@ -91,8 +91,14 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     |> validate_number(:letter_spacing, greater_than_or_equal_to: 0, less_than_or_equal_to: 500)
     |> validate_number(:text_boldness, greater_than_or_equal_to: 0, less_than_or_equal_to: 8)
     |> validate_number(:zoom, greater_than_or_equal_to: 0.4, less_than_or_equal_to: 4.0)
-    |> validate_number(:offset_x, greater_than_or_equal_to: -400.0, less_than_or_equal_to: 400.0)
-    |> validate_number(:offset_y, greater_than_or_equal_to: -400.0, less_than_or_equal_to: 400.0)
+    |> validate_number(:offset_x,
+      greater_than_or_equal_to: -1200.0,
+      less_than_or_equal_to: 1200.0
+    )
+    |> validate_number(:offset_y,
+      greater_than_or_equal_to: -1200.0,
+      less_than_or_equal_to: 1200.0
+    )
     |> validate_number(:drop_shadow_x, greater_than_or_equal_to: -60, less_than_or_equal_to: 60)
     |> validate_number(:drop_shadow_y, greater_than_or_equal_to: -60, less_than_or_equal_to: 60)
     |> unique_constraint(:public_token)
@@ -132,12 +138,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     bw_filter = get_field(changeset, :bw_filter) == true
     drop_shadow_enabled = get_field(changeset, :drop_shadow_enabled) == true and bg_removed
 
-    inner_bg_color =
-      if bg_removed do
-        safe_hex_color(get_field(changeset, :inner_bg_color), "#ffffff")
-      else
-        "#ffffff"
-      end
+    inner_bg_color = safe_hex_color(get_field(changeset, :inner_bg_color), "#ffffff")
 
     drop_shadow_color = safe_hex_color(get_field(changeset, :drop_shadow_color), "#ff0000")
     text_outline_color = safe_hex_color(get_field(changeset, :text_outline_color), "#ef4444")

@@ -48,11 +48,13 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     bw_filter = fetch_boolean(params, :bw_filter)
     apply_drop_shadow = fetch_boolean(params, :drop_shadow_enabled) and bg_removed
 
-    inner_bg =
-      if bg_removed do
-        CustomSticker.safe_hex_color(fetch_string(params, :inner_bg_color), "#ffffff")
-      else
-        "#ffffff"
+    inner_bg = CustomSticker.safe_hex_color(fetch_string(params, :inner_bg_color), "#ffffff")
+
+    fit_mode =
+      case fetch_string(params, :fit_mode) do
+        "cover" -> "cover"
+        "contain" -> "contain"
+        _ -> if(bg_removed, do: "contain", else: "cover")
       end
 
     drop_shadow_color =
@@ -66,10 +68,18 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     text_boldness = fetch_int(params, :text_boldness, 1) |> max(0) |> min(8)
 
     zoom = fetch_float(params, :zoom, 1.0) |> max(0.4) |> min(4.0)
-    offset_x = fetch_float(params, :offset_x, 0.0) |> max(-400.0) |> min(400.0)
-    offset_y = fetch_float(params, :offset_y, 0.0) |> max(-400.0) |> min(400.0)
+    offset_x = fetch_float(params, :offset_x, 0.0) |> max(-1200.0) |> min(1200.0)
+    offset_y = fetch_float(params, :offset_y, 0.0) |> max(-1200.0) |> min(1200.0)
 
-    preserve_aspect = if bg_removed, do: "xMidYMid meet", else: "xMidYMid slice"
+    {img_w, img_h} =
+      case Keyword.get(opts, :image_dimensions) do
+        {w, h} when is_number(w) and is_number(h) and w > 0 and h > 0 -> {w, h}
+        _ -> extract_dimensions_from_data_uri(image_data_uri)
+      end
+
+    {img_x, img_y, img_w_svg, img_h_svg} =
+      compute_image_box(img_w, img_h, fit_mode, bg_removed)
+
     escaped_uri = xml_escape(image_data_uri)
 
     filter_def =
@@ -103,11 +113,11 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
       <g clip-path="url(#inner-circle-clip)">
         #{filter_open}
           <image
-            x="110"
-            y="110"
-            width="780"
-            height="780"
-            preserveAspectRatio="#{preserve_aspect}"
+            x="#{fmt_float(img_x)}"
+            y="#{fmt_float(img_y)}"
+            width="#{fmt_float(img_w_svg)}"
+            height="#{fmt_float(img_h_svg)}"
+            preserveAspectRatio="xMidYMid meet"
             transform="translate(#{fmt_float(offset_x)} #{fmt_float(offset_y)}) translate(500 500) scale(#{fmt_float(zoom)}) translate(-500 -500)"
             href="#{escaped_uri}"
             xlink:href="#{escaped_uri}"
@@ -124,6 +134,77 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
     </svg>
     """
   end
+
+  @circle_diameter 780.0
+  @contain_inner_diameter 770.0
+
+  @doc """
+  Computes the `{x, y, width, height}` SVG `<image>` box centered at `(500, 500)`
+  without pre-clipping rectangular images before pan/zoom transforms.
+  """
+  def compute_image_box(img_w, img_h, fit_mode, bg_removed) do
+    w = if is_number(img_w) and img_w > 0, do: img_w * 1.0, else: 1.0
+    h = if is_number(img_h) and img_h > 0, do: img_h * 1.0, else: 1.0
+
+    scale =
+      cond do
+        fit_mode == "contain" and bg_removed ->
+          @circle_diameter / max(w, h)
+
+        fit_mode == "contain" ->
+          @contain_inner_diameter / :math.sqrt(w * w + h * h)
+
+        true ->
+          @circle_diameter / min(w, h)
+      end
+
+    box_w = w * scale
+    box_h = h * scale
+    {500.0 - box_w / 2.0, 500.0 - box_h / 2.0, box_w, box_h}
+  end
+
+  @doc """
+  Extracts `{width, height}` from an image binary (PNG IHDR fast-path or `:image` fallback).
+  """
+  def extract_dimensions(
+        <<137, 80, 78, 71, 13, 10, 26, 10, _len::32, "IHDR", w::32, h::32, _::binary>>
+      )
+      when w > 0 and h > 0 do
+    {w, h}
+  end
+
+  def extract_dimensions(binary) when is_binary(binary) do
+    case Image.from_binary(binary) do
+      {:ok, img} ->
+        {w, h, _bands} = Image.shape(img)
+        if w > 0 and h > 0, do: {w, h}, else: {1, 1}
+
+      _ ->
+        {1, 1}
+    end
+  rescue
+    _ -> {1, 1}
+  end
+
+  def extract_dimensions(_), do: {1, 1}
+
+  @doc """
+  Extracts `{width, height}` from a base64 `data:image/...;base64,...` URI.
+  """
+  def extract_dimensions_from_data_uri(data_uri) when is_binary(data_uri) do
+    case String.split(data_uri, ",", parts: 2) do
+      [_header, b64] ->
+        case Base.decode64(String.replace(b64, ~r/\s+/, "")) do
+          {:ok, binary} -> extract_dimensions(binary)
+          _ -> {1, 1}
+        end
+
+      _ ->
+        {1, 1}
+    end
+  end
+
+  def extract_dimensions_from_data_uri(_), do: {1, 1}
 
   defp build_subject_filter(false, false, _color, _dx, _dy), do: ""
 

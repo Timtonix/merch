@@ -57,8 +57,27 @@ export function syncUi() {
   }
 
   if (this.bgColorSection) {
-    this.bgColorSection.classList.toggle("hidden", !s.bgRemoved);
+    this.bgColorSection.classList.toggle("hidden", !hasPhoto);
   }
+
+  this.el.querySelectorAll("button[data-fit-mode]").forEach((btn) => {
+    const active = s.fitMode === btn.dataset.fitMode;
+    btn.disabled = !hasPhoto;
+    btn.setAttribute("aria-pressed", String(active));
+    btn.classList.toggle("border-zinc-900", active);
+    btn.classList.toggle("bg-zinc-900", active);
+    btn.classList.toggle("text-white", active);
+    btn.classList.toggle("dark:border-white", active);
+    btn.classList.toggle("dark:bg-white", active);
+    btn.classList.toggle("dark:text-zinc-900", active);
+    btn.classList.toggle("border-zinc-200", !active);
+    btn.classList.toggle("bg-white", !active);
+    btn.classList.toggle("text-zinc-700", !active);
+    btn.classList.toggle("hover:bg-zinc-100", !active);
+    btn.classList.toggle("dark:border-zinc-700", !active);
+    btn.classList.toggle("dark:bg-zinc-900", !active);
+    btn.classList.toggle("dark:text-zinc-200", !active);
+  });
 
   if (this.bgColorPicker) {
     this.bgColorPicker.value = s.innerBgColor;
