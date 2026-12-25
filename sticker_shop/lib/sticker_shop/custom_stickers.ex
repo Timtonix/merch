@@ -23,6 +23,25 @@ defmodule StickerShop.CustomStickers do
   def retention_days, do: @retention_days
 
   @doc """
+  Builds a safe `.png` download filename from a sticker name.
+  """
+  def download_filename(name) when is_binary(name) do
+    slug =
+      name
+      |> String.normalize(:nfd)
+      |> String.replace(~r/[\x{0300}-\x{036f}]/u, "")
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9]+/, "-")
+      |> String.trim("-")
+      |> String.slice(0, 60)
+      |> String.trim_trailing("-")
+
+    if slug == "", do: "sticker-perso.png", else: "#{slug}.png"
+  end
+
+  def download_filename(_), do: "sticker-perso.png"
+
+  @doc """
   Decodes and validates a `data:image/(png|jpeg|jpg|webp);base64,...` data URI.
   Returns `{:ok, mime, ext, binary}` or `{:error, reason}`.
   """

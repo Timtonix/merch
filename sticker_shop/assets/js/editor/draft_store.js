@@ -145,6 +145,7 @@ export function defaultEditorState() {
     quantity: 1,
     busyBgRemoval: false,
     busyUpload: false,
+    busyDownload: false,
     submitting: false,
     offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
     socketDisconnected: false,

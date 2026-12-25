@@ -9,6 +9,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
 
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Formats
+  alias StickerShop.CustomStickers
 
   attr :formats, :list, required: true
   attr :my_custom_stickers, :list, default: []
@@ -67,6 +68,15 @@ defmodule StickerShopWeb.CustomStickerEditor do
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <a
+            id="download-created-custom-btn"
+            href={@last_created_custom.sticker.image_path}
+            download={CustomStickers.download_filename(@last_created_custom.sticker.name)}
+            class="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 active:scale-95 dark:border-emerald-800 dark:bg-zinc-900 dark:text-emerald-200"
+          >
+            <.icon name="hero-arrow-down-tray" class="size-3.5" />
+            <span>Télécharger PNG</span>
+          </a>
           <button
             id="share-created-custom-btn"
             type="button"
@@ -305,7 +315,7 @@ defmodule StickerShopWeb.CustomStickerEditor do
                 </div>
               </div>
 
-              <!-- Réglages avancés sur photo détourée : Nettoyage bords, Ombre nette (blur 0) & Couleur de fond -->
+              <!-- Réglage avancé sur photo détourée : Nettoyage bords -->
               <div id="custom-cutout-controls" class="hidden space-y-3">
                 <div class="space-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/25">
                   <div class="flex items-center justify-between gap-2">
@@ -332,98 +342,105 @@ defmodule StickerShopWeb.CustomStickerEditor do
                     class="h-2 w-full cursor-pointer accent-emerald-600"
                   />
                 </div>
+              </div>
 
-                <div class="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
+              <!-- Ombre couleur (disponible sur image détourée par l'IA ou PNG/WebP déjà transparent) -->
+              <div
+                id="custom-drop-shadow-section"
+                class="hidden space-y-2.5 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-800/40"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    id="custom-drop-shadow-toggle"
+                    type="button"
+                    aria-pressed="false"
+                    class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition active:scale-[0.98]"
+                  >
+                    <.icon name="hero-square-2-stack" class="size-3.5" />
+                    <span>Ombre couleur</span>
+                  </button>
+                  <span class="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Sur image détourée ou PNG transparent
+                  </span>
+                </div>
+
+                <div id="custom-drop-shadow-options" class="hidden space-y-2.5 pt-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                      Couleur :
+                    </span>
                     <button
-                      id="custom-drop-shadow-toggle"
+                      :for={
+                        {hex, title} <- [
+                          {"#ff0000", "Rouge vif"},
+                          {"#000000", "Noir"},
+                          {"#facc15", "Jaune"},
+                          {"#2563eb", "Bleu"},
+                          {"#ec4899", "Rose"},
+                          {"#16a34a", "Vert"},
+                          {"#8c50fc", "Violet"}
+                        ]
+                      }
                       type="button"
-                      aria-pressed="false"
-                      class="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition active:scale-[0.98]"
-                    >
-                      <.icon name="hero-square-2-stack" class="size-3.5" />
-                      <span>Ombre couleur</span>
-                    </button>
+                      data-drop-swatch={hex}
+                      title={title}
+                      aria-label={"Ombre #{title}"}
+                      class="size-6 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
+                      style={"background-color: #{hex};"}
+                    />
+                    <input
+                      id="custom-drop-shadow-color"
+                      type="color"
+                      value="#ff0000"
+                      aria-label="Couleur personnalisée de l'ombre"
+                      class="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                    />
                   </div>
 
-                  <div id="custom-drop-shadow-options" class="hidden space-y-2.5 pt-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                        Couleur :
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1">
+                      <span class="mr-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                        Direction :
                       </span>
                       <button
                         :for={
-                          {hex, title} <- [
-                            {"#ff0000", "Rouge vif"},
-                            {"#000000", "Noir"},
-                            {"#facc15", "Jaune"},
-                            {"#2563eb", "Bleu"},
-                            {"#ec4899", "Rose"},
-                            {"#16a34a", "Vert"},
-                            {"#8c50fc", "Violet"}
+                          {dir, label} <- [
+                            {"ne", "↗"},
+                            {"se", "↘"},
+                            {"sw", "↙"},
+                            {"nw", "↖"}
                           ]
                         }
                         type="button"
-                        data-drop-swatch={hex}
-                        title={title}
-                        aria-label={"Ombre #{title}"}
-                        class="size-6 rounded-full border border-zinc-300 shadow-2xs transition hover:scale-110 dark:border-zinc-600"
-                        style={"background-color: #{hex};"}
-                      />
-                      <input
-                        id="custom-drop-shadow-color"
-                        type="color"
-                        value="#ff0000"
-                        aria-label="Couleur personnalisée de l'ombre"
-                        class="size-6 cursor-pointer rounded border-0 bg-transparent p-0"
-                      />
+                        data-drop-dir={dir}
+                        class="flex size-7 items-center justify-center rounded-lg border text-xs font-bold transition"
+                      >
+                        {label}
+                      </button>
                     </div>
 
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="flex items-center gap-1">
-                        <span class="mr-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
-                          Direction :
-                        </span>
-                        <button
-                          :for={
-                            {dir, label} <- [
-                              {"ne", "↗"},
-                              {"se", "↘"},
-                              {"sw", "↙"},
-                              {"nw", "↖"}
-                            ]
-                          }
-                          type="button"
-                          data-drop-dir={dir}
-                          class="flex size-7 items-center justify-center rounded-lg border text-xs font-bold transition"
-                        >
-                          {label}
-                        </button>
-                      </div>
-
-                      <div class="flex items-center gap-2">
-                        <label
-                          for="custom-drop-distance"
-                          class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
-                        >
-                          Décalage
-                        </label>
-                        <input
-                          id="custom-drop-distance"
-                          type="range"
-                          min="6"
-                          max="36"
-                          step="2"
-                          value="22"
-                          class="h-2 w-24 cursor-pointer accent-rose-600"
-                        />
-                        <span
-                          id="custom-drop-distance-label"
-                          class="font-mono text-[10px] font-bold tabular-nums text-zinc-500"
-                        >
-                          22 px
-                        </span>
-                      </div>
+                    <div class="flex items-center gap-2">
+                      <label
+                        for="custom-drop-distance"
+                        class="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                      >
+                        Décalage
+                      </label>
+                      <input
+                        id="custom-drop-distance"
+                        type="range"
+                        min="6"
+                        max="36"
+                        step="2"
+                        value="22"
+                        class="h-2 w-24 cursor-pointer accent-rose-600"
+                      />
+                      <span
+                        id="custom-drop-distance-label"
+                        class="font-mono text-[10px] font-bold tabular-nums text-zinc-500"
+                      >
+                        22 px
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -801,6 +818,16 @@ defmodule StickerShopWeb.CustomStickerEditor do
                   <span data-submit-label>Créer & ajouter au panier (0,20 €)</span>
                 </button>
               </div>
+
+              <button
+                id="custom-download-png-btn"
+                type="button"
+                disabled
+                class="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-800 shadow-2xs transition hover:bg-zinc-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <.icon name="hero-arrow-down-tray" class="size-4" />
+                <span data-download-label>Télécharger en PNG (HD)</span>
+              </button>
             </div>
           </div>
         </div>

@@ -56,6 +56,10 @@ export function syncUi() {
     this.cutoutControls.classList.toggle("hidden", !s.bgRemoved);
   }
 
+  if (this.dropShadowSection) {
+    this.dropShadowSection.classList.toggle("hidden", !hasPhoto);
+  }
+
   if (this.bgColorSection) {
     this.bgColorSection.classList.toggle("hidden", !hasPhoto);
   }
@@ -95,6 +99,7 @@ export function syncUi() {
   }
 
   if (this.dropShadowToggleBtn) {
+    this.dropShadowToggleBtn.disabled = !hasPhoto;
     this.dropShadowToggleBtn.setAttribute("aria-pressed", String(s.dropShadowEnabled));
     this.dropShadowToggleBtn.classList.toggle("border-rose-600", s.dropShadowEnabled);
     this.dropShadowToggleBtn.classList.toggle("bg-rose-600", s.dropShadowEnabled);
@@ -105,7 +110,7 @@ export function syncUi() {
   }
 
   if (this.dropShadowOptions) {
-    this.dropShadowOptions.classList.toggle("hidden", !(s.bgRemoved && s.dropShadowEnabled));
+    this.dropShadowOptions.classList.toggle("hidden", !(hasPhoto && s.dropShadowEnabled));
   }
 
   if (this.dropShadowColorPicker) {
@@ -220,6 +225,14 @@ export function syncUi() {
       labelSpan.textContent = s.submitting
         ? "Génération HD 300 DPI..."
         : `Créer & ajouter au panier (${formatEuros(totalCents)})`;
+    }
+  }
+
+  if (this.downloadPngBtn) {
+    this.downloadPngBtn.disabled = !hasPhoto || s.busyBgRemoval || s.busyUpload || s.busyDownload;
+    const dlLabel = this.downloadPngBtn.querySelector("[data-download-label]");
+    if (dlLabel) {
+      dlLabel.textContent = s.busyDownload ? "Export PNG HD..." : "Télécharger en PNG (HD)";
     }
   }
 }

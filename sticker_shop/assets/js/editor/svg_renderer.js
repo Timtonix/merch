@@ -117,13 +117,14 @@ export function buildSvgDom() {
   this.textLayer = document.createElementNS(SVG_NS, "g");
   svg.appendChild(this.textLayer);
 
+  this.svg = svg;
   this.stage.appendChild(svg);
 }
 
 export function updateSubjectFilter() {
   if (!this.subjectFilterEl || !this.fxGroup) return;
   const s = this.state;
-  const applyDrop = s.dropShadowEnabled && s.bgRemoved;
+  const applyDrop = s.dropShadowEnabled;
   const applyBw = s.bwFilter;
 
   this.subjectFilterEl.innerHTML = "";

@@ -139,7 +139,7 @@ export async function fileToScaledDataUrl(file, maxDim = 1200) {
     mime === "image/png" ||
     mime === "image/webp" ||
     mime === "image/svg+xml" ||
-    /\.png$/i.test(file.name || "");
+    /\.(png|webp)$/i.test(file.name || "");
 
   if (isAlphaFormat) {
     return encodeTransparentCanvas(canvas);
@@ -262,5 +262,92 @@ export function dataUrlToBlob(dataUrl) {
     bytes[i] = binStr.charCodeAt(i);
   }
   return new Blob([bytes], { type: mime });
+}
+
+let _embeddedFontsCssPromise = null;
+
+async function fetchFontDataUrl(url) {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} for ${url}`);
+  }
+  const blob = await res.blob();
+  const dataUrl = await blobToDataUrl(blob);
+  return dataUrl.replace(/^data:[^;]+;base64,/, "data:font/ttf;base64,");
+}
+
+export function loadEmbeddedFontsCss() {
+  if (!_embeddedFontsCssPromise) {
+    _embeddedFontsCssPromise = Promise.all([
+      fetchFontDataUrl("/fonts/Jost-Bold.ttf"),
+      fetchFontDataUrl("/fonts/Jost-Black.ttf"),
+    ])
+      .then(
+        ([boldUrl, blackUrl]) =>
+          `@font-face { font-family: "StickerFuturaBlack"; src: url("${boldUrl}") format("truetype"); font-weight: 700; font-style: normal; }` +
+          `@font-face { font-family: "StickerFuturaBlack"; src: url("${blackUrl}") format("truetype"); font-weight: 900; font-style: normal; }`
+      )
+      .catch(() => {
+        _embeddedFontsCssPromise = null;
+        return "";
+      });
+  }
+  return _embeddedFontsCssPromise;
+}
+
+export async function exportSvgToPngBlob(svgEl, sizePx = 2000) {
+  if (!svgEl) {
+    throw new Error("Aperçu SVG introuvable.");
+  }
+
+  const clone = svgEl.cloneNode(true);
+  clone.removeAttribute("class");
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+  clone.setAttribute("width", String(sizePx));
+  clone.setAttribute("height", String(sizePx));
+  clone.setAttribute("viewBox", "0 0 1000 1000");
+
+  const fontsCss = await loadEmbeddedFontsCss();
+  if (fontsCss) {
+    let defs = clone.querySelector("defs");
+    if (!defs) {
+      defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+      clone.insertBefore(defs, clone.firstChild);
+    }
+    const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
+    styleEl.textContent = fontsCss;
+    defs.insertBefore(styleEl, defs.firstChild);
+  }
+
+  const serialized = new XMLSerializer().serializeToString(clone);
+  const svgBlob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+  const svgUrl = URL.createObjectURL(svgBlob);
+
+  try {
+    const img = await loadImageElement(svgUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = sizePx;
+    canvas.height = sizePx;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas non supporté.");
+    }
+    ctx.drawImage(img, 0, 0, sizePx, sizePx);
+
+    const pngBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error("Échec de génération du PNG."));
+        }
+      }, "image/png");
+    });
+
+    return pngBlob;
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
 }
 

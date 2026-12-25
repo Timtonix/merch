@@ -139,7 +139,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     bottom = normalize_text(get_field(changeset, :bottom_text))
     bg_removed = get_field(changeset, :bg_removed) == true
     bw_filter = get_field(changeset, :bw_filter) == true
-    drop_shadow_enabled = get_field(changeset, :drop_shadow_enabled) == true and bg_removed
+    drop_shadow_enabled = get_field(changeset, :drop_shadow_enabled) == true
 
     inner_bg_color = safe_hex_color(get_field(changeset, :inner_bg_color), "#ffffff")
 

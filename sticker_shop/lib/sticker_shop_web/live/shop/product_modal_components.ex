@@ -6,6 +6,7 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
 
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{Formats, ProductVariant, Sticker}
+  alias StickerShop.CustomStickers
   alias StickerShop.Promotions.Promotion
 
   attr :active_custom_sticker, :any, required: true
@@ -1171,20 +1172,31 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
                 id="custom-share-publish-box"
                 class="mt-4 space-y-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/30"
               >
-                <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-[11px] font-bold text-indigo-950 dark:text-indigo-200">
                     Partager ou proposer à la boutique
                   </span>
-                  <button
-                    id="copy-custom-share-link"
-                    type="button"
-                    phx-hook=".CopyShareLink"
-                    data-share-path={~p"/s/#{@active_custom_sticker.public_token}"}
-                    class="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 active:scale-95 dark:border-indigo-700 dark:bg-zinc-900 dark:text-indigo-200"
-                  >
-                    <.icon name="hero-link" class="size-3.5" />
-                    <span data-copy-label>Copier le lien de partage</span>
-                  </button>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <a
+                      id="download-custom-png-link"
+                      href={sticker.image_path}
+                      download={CustomStickers.download_filename(sticker.name)}
+                      class="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 active:scale-95 dark:border-indigo-700 dark:bg-zinc-900 dark:text-indigo-200"
+                    >
+                      <.icon name="hero-arrow-down-tray" class="size-3.5" />
+                      <span>Télécharger PNG</span>
+                    </a>
+                    <button
+                      id="copy-custom-share-link"
+                      type="button"
+                      phx-hook=".CopyShareLink"
+                      data-share-path={~p"/s/#{@active_custom_sticker.public_token}"}
+                      class="inline-flex items-center gap-1 rounded-xl border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 shadow-2xs transition hover:bg-indigo-50 active:scale-95 dark:border-indigo-700 dark:bg-zinc-900 dark:text-indigo-200"
+                    >
+                      <.icon name="hero-link" class="size-3.5" />
+                      <span data-copy-label>Copier le lien de partage</span>
+                    </button>
+                  </div>
                 </div>
 
                 <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyShareLink">

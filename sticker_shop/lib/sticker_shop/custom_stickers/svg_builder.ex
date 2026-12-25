@@ -46,7 +46,7 @@ defmodule StickerShop.CustomStickers.SvgBuilder do
 
     bg_removed = fetch_boolean(params, :bg_removed)
     bw_filter = fetch_boolean(params, :bw_filter)
-    apply_drop_shadow = fetch_boolean(params, :drop_shadow_enabled) and bg_removed
+    apply_drop_shadow = fetch_boolean(params, :drop_shadow_enabled)
 
     inner_bg = CustomSticker.safe_hex_color(fetch_string(params, :inner_bg_color), "#ffffff")
 

@@ -313,6 +313,52 @@ defmodule StickerShop.CustomStickersTest do
       assert cs.valid?
       assert Ecto.Changeset.get_field(cs, :inner_bg_color) == "#2563eb"
     end
+
+    test "CustomSticker and SvgBuilder keep drop shadow enabled when bg_removed is false" do
+      cs =
+        CustomSticker.changeset(%CustomSticker{}, %{
+          public_token: "tok_drop_no_bg",
+          source_image_path: "/a.png",
+          rendered_image_path: "/b.png",
+          bg_removed: false,
+          drop_shadow_enabled: true,
+          drop_shadow_color: "#ff0000"
+        })
+
+      assert cs.valid?
+      assert Ecto.Changeset.get_field(cs, :bg_removed) == false
+      assert Ecto.Changeset.get_field(cs, :drop_shadow_enabled) == true
+
+      svg =
+        SvgBuilder.build(
+          %{
+            top_text: "TRANSPARENT",
+            bg_removed: false,
+            drop_shadow_enabled: true,
+            drop_shadow_color: "#ff0000",
+            drop_shadow_x: 16,
+            drop_shadow_y: -10
+          },
+          valid_png_data_url()
+        )
+
+      assert svg =~ ~s(<filter id="subject-fx")
+      assert svg =~ ~s(<feFlood flood-color="#ff0000")
+      assert svg =~ ~s(in="shadowColor" in2="SourceAlpha" operator="in")
+      assert svg =~ ~s(<feOffset in="silhouette" dx="16" dy="-10")
+      assert svg =~ ~s{<g filter="url(#subject-fx)">}
+    end
+  end
+
+  describe "download_filename/1" do
+    test "slugifies accented sticker names and falls back safely" do
+      assert CustomStickers.download_filename("Perso · ÉÉÉ Spécial ! 2026") ==
+               "perso-eee-special-2026.png"
+
+      assert CustomStickers.download_filename("") == "sticker-perso.png"
+      assert CustomStickers.download_filename("!!!") == "sticker-perso.png"
+      assert CustomStickers.download_filename(nil) == "sticker-perso.png"
+    end
   end
 
   describe "decode_image_data_url/1" do
@@ -533,6 +579,47 @@ defmodule StickerShop.CustomStickersTest do
 
       assert has_red_shadow
       assert has_bw_subject
+    end
+
+    test "renders drop shadow on pre-cutout transparent PNG without bg_removed" do
+      {:ok, bg} = Image.new(200, 200, bands: 4, color: [0, 0, 0, 0])
+      {:ok, rect} = Image.new(80, 80, bands: 4, color: [20, 100, 220, 255])
+      {:ok, subject} = Image.compose(bg, rect, x: 60, y: 60)
+      {:ok, png_bin} = Image.write(subject, :memory, suffix: ".png")
+      cutout_uri = "data:image/png;base64," <> Base.encode64(png_bin)
+
+      {:ok, %{custom_sticker: custom, sticker: sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "PRE CUTOUT",
+          "bg_removed" => false,
+          "drop_shadow_enabled" => true,
+          "drop_shadow_color" => "#ff0000",
+          "drop_shadow_x" => 24,
+          "drop_shadow_y" => -18,
+          "image_data_url" => cutout_uri
+        })
+
+      on_exit(fn ->
+        ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
+        ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
+      end)
+
+      assert custom.bg_removed == false
+      assert custom.drop_shadow_enabled == true
+
+      assert {:ok, disk_png} = ImageOptimizer.resolve_disk_path(sticker.image_path)
+      {:ok, rendered} = Image.open(disk_png)
+      {:ok, crop} = Image.crop(rendered, 600, 600, 800, 800)
+      {:ok, rgba_bin} = Vix.Vips.Image.write_to_binary(crop)
+
+      has_red_shadow =
+        rgba_bin
+        |> :binary.bin_to_list()
+        |> Enum.chunk_every(4)
+        |> Enum.take_every(17)
+        |> Enum.any?(fn [r, g, b, a] -> a > 200 and r > 200 and g < 40 and b < 40 end)
+
+      assert has_red_shadow
     end
 
     test "sharing & admin publication lifecycle promotes custom sticker into catalog category" do

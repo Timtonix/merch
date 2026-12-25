@@ -14,6 +14,7 @@ import {
   measureDataUrl,
   blobToDataUrl,
   dataUrlToBlob,
+  exportSvgToPngBlob,
 } from "./editor/image_pipeline";
 import {
   computeDropOffsets,
@@ -58,6 +59,7 @@ export const CustomStickerEditor = {
     this.restoreBgBtn = this.el.querySelector("#custom-restore-bg-btn");
     this.bwToggleBtn = this.el.querySelector("#custom-bw-toggle");
     this.cutoutControls = this.el.querySelector("#custom-cutout-controls");
+    this.dropShadowSection = this.el.querySelector("#custom-drop-shadow-section");
     this.cutoutCleanupInput = this.el.querySelector("#custom-cutout-cleanup");
     this.cutoutCleanupLabel = this.el.querySelector("#custom-cutout-cleanup-label");
     this.dropShadowToggleBtn = this.el.querySelector("#custom-drop-shadow-toggle");
@@ -76,6 +78,7 @@ export const CustomStickerEditor = {
     this.customSizePrice = this.el.querySelector("#custom-editor-size-price");
     this.qtyValueEl = this.el.querySelector("#custom-qty-value");
     this.addToCartBtn = this.el.querySelector("#custom-add-to-cart-btn");
+    this.downloadPngBtn = this.el.querySelector("#custom-download-png-btn");
     this.errorBox = this.el.querySelector("#custom-editor-error");
 
     this.applyInputsFromState();
@@ -465,7 +468,7 @@ export const CustomStickerEditor = {
         fit_mode: s.fitMode,
         bg_removed: s.bgRemoved,
         bw_filter: s.bwFilter,
-        drop_shadow_enabled: s.bgRemoved && s.dropShadowEnabled,
+        drop_shadow_enabled: s.dropShadowEnabled,
         drop_shadow_color: s.dropShadowColor,
         drop_shadow_x: dx,
         drop_shadow_y: dy,
@@ -487,6 +490,52 @@ export const CustomStickerEditor = {
         this.syncUi();
       }
     );
+  },
+
+  buildDownloadFilename() {
+    const raw = [this.state.topText, this.state.bottomText]
+      .map((t) => (t || "").trim())
+      .filter(Boolean)
+      .join(" ");
+
+    const slug = raw
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60)
+      .replace(/-+$/g, "");
+
+    return slug ? `${slug}.png` : "sticker-perso.png";
+  },
+
+  async downloadPng() {
+    const s = this.state;
+    if (!s.originalDataUrl || s.busyBgRemoval || s.busyUpload || s.busyDownload) return;
+    const svgEl = this.svg || (this.stage && this.stage.querySelector("svg"));
+    if (!svgEl) return;
+
+    this.showError(null);
+    s.busyDownload = true;
+    this.syncUi();
+
+    try {
+      const pngBlob = await exportSvgToPngBlob(svgEl, 2000);
+      const url = URL.createObjectURL(pngBlob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = this.buildDownloadFilename();
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (_err) {
+      this.showError("Impossible d'exporter le PNG. Réessaie.");
+    } finally {
+      s.busyDownload = false;
+      this.syncUi();
+    }
   },
 
   bindEvents() {
@@ -714,7 +763,6 @@ export const CustomStickerEditor = {
 
     on(this.restoreBgBtn, "click", () => {
       this.state.bgRemoved = false;
-      this.state.dropShadowEnabled = false;
       this.state.fitMode = "cover";
       this.state.zoom = 1.0;
       this.state.offsetX = 0;
@@ -785,6 +833,7 @@ export const CustomStickerEditor = {
     });
 
     on(this.addToCartBtn, "click", () => this.submitCustomSticker());
+    on(this.downloadPngBtn, "click", () => this.downloadPng());
 
     // Pointer pan & 2-finger pinch zoom inside SVG stage
     on(this.stage, "pointerdown", (e) => {

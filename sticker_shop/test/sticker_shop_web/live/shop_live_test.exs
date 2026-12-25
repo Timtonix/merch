@@ -625,6 +625,9 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(view, "#custom-remove-bg-btn")
     assert has_element?(view, "#custom-fit-cover-btn")
     assert has_element?(view, "#custom-fit-contain-btn")
+    assert has_element?(view, "#custom-drop-shadow-section #custom-drop-shadow-toggle")
+    refute has_element?(view, "#custom-cutout-controls #custom-drop-shadow-toggle")
+    assert has_element?(view, "#custom-download-png-btn")
 
     # Vérifie la suppression de blanc+contour rouge, l'empilement Taille/Espacement et le nettoyage des textes inutiles
     refute has_element?(view, "[data-text-style='white_red_outline']")
@@ -661,6 +664,11 @@ defmodule StickerShopWeb.ShopLiveTest do
 
     [custom] = StickerShop.CustomStickers.list_by_tokens([token])
 
+    assert has_element?(
+             view,
+             ~s(#custom-created-banner #download-created-custom-btn[download][href="#{custom.rendered_image_path}"])
+           )
+
     on_exit(fn ->
       StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
       StickerShop.Catalog.ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
@@ -696,6 +704,11 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert has_element?(fresh_view, "#custom-share-publish-box")
     assert has_element?(fresh_view, "#copy-custom-share-link")
 
+    assert has_element?(
+             fresh_view,
+             ~s(#custom-share-publish-box #download-custom-png-link[download][href="#{custom.rendered_image_path}"])
+           )
+
     fresh_view
     |> form("#request-publish-form", %{"category" => "general"})
     |> render_submit()
@@ -707,6 +720,12 @@ defmodule StickerShopWeb.ShopLiveTest do
     {:ok, shared_view, _html} = live(conn, ~p"/s/#{token}")
     assert has_element?(shared_view, "#sticker-order-modal")
     assert has_element?(shared_view, "#custom-share-publish-box")
+
+    assert has_element?(
+             shared_view,
+             ~s(#custom-share-publish-box #download-custom-png-link[download][href="#{custom.rendered_image_path}"])
+           )
+
     shared_view |> element("#modal-quick-add-btn") |> render_click()
     assert has_element?(shared_view, "#cart-count", "1")
   end
