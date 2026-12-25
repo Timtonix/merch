@@ -1256,4 +1256,73 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert_patch(shared_view, ~p"/galerie")
     refute has_element?(shared_view, "#sticker-order-modal")
   end
+
+  test "places a postal order with shipping estimate, hides cash, validates address and shows confirmation",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, view, _html} = live(conn, ~p"/boutique")
+
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    view |> element("#sticker-inc-#{phoenix.id}") |> render_click()
+    view |> element("#close-sticker-modal-btn") |> render_click()
+
+    assert has_element?(view, "#checkout-total", "0,20 €")
+    refute has_element?(view, "#postal-shipping-fields")
+
+    view |> element("#delivery-method-postal") |> render_click()
+    assert has_element?(view, "#postal-shipping-fields")
+    assert has_element?(view, "#checkout-shipping", "1,52 €")
+    assert has_element?(view, "#checkout-total", "1,72 €")
+
+    refute has_element?(
+             view,
+             ~s(#checkout-form select[name="checkout[payment_method]"] option[value="cash"])
+           )
+
+    # Missing address blocks submission
+    view
+    |> form("#checkout-form",
+      checkout: %{
+        first_name: "Lina",
+        last_name: "Poste",
+        email: "lina@example.com",
+        payment_method: "wero",
+        shipping_address: "",
+        shipping_postal_code: "",
+        shipping_city: ""
+      }
+    )
+    |> render_submit()
+
+    refute has_element?(view, "#order-confirmation")
+    assert Orders.list_orders() == []
+
+    # Valid postal checkout
+    view
+    |> form("#checkout-form",
+      checkout: %{
+        first_name: "Lina",
+        last_name: "Poste",
+        email: "lina@example.com",
+        payment_method: "wero",
+        shipping_address: "10 rue Victor Hugo",
+        shipping_address_complement: "Bât B",
+        shipping_postal_code: "31000",
+        shipping_city: "Toulouse",
+        shipping_country: "France"
+      }
+    )
+    |> render_submit()
+
+    assert has_element?(view, "#order-confirmation")
+    assert has_element?(view, "#confirmation-shipping-address", "10 rue Victor Hugo")
+    assert has_element?(view, "#confirmation-shipping-address", "1,52 €")
+    refute has_element?(view, "#payment-methods-box", "Cash (Espèces)")
+
+    assert [order] = Orders.list_orders()
+    assert order.delivery_method == "postal"
+    assert order.shipping_cents == 152
+    assert order.total_cents == 172
+    assert order.shipping_city == "Toulouse"
+    assert order.shipping_country == "France"
+  end
 end

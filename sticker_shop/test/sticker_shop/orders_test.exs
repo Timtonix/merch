@@ -815,4 +815,158 @@ defmodule StickerShop.OrdersTest do
       assert Orders.get_order!(fulfilled_order.id).status == :fulfilled
     end
   end
+
+  describe "postal shipping" do
+    test "calculates shipping rates, validates address, rejects cash, updates shipping and sends emails" do
+      {:ok, sticker} =
+        Catalog.create_sticker(%{
+          name: "Sticker Postal",
+          unit_price_cents: 100,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      {:ok, merch} =
+        Catalog.create_sticker(%{
+          name: "Tote Postal",
+          product_type: "merch",
+          unit_price_cents: 1500,
+          stock_quantity: 5,
+          image_path: "/images/hero_logo.png"
+        })
+
+      # Missing address fields rejected
+      assert {:error, %Ecto.Changeset{} = cs_missing} =
+               Orders.create_order(
+                 %{
+                   customer_name: "Camille",
+                   customer_email: "camille@example.com",
+                   delivery_method: "postal",
+                   payment_method: "wero"
+                 },
+                 [%{sticker_id: sticker.id, quantity: 1}]
+               )
+
+      assert %{
+               shipping_address: _,
+               shipping_postal_code: _,
+               shipping_city: _,
+               shipping_country: _
+             } =
+               errors_on(cs_missing)
+
+      # Cash rejected for postal delivery
+      assert {:error, %Ecto.Changeset{} = cs_cash} =
+               Orders.create_order(
+                 %{
+                   customer_name: "Camille",
+                   customer_email: "camille@example.com",
+                   delivery_method: "postal",
+                   payment_method: "cash",
+                   shipping_address: "12 rue de la Paix",
+                   shipping_postal_code: "75002",
+                   shipping_city: "Paris",
+                   shipping_country: "France"
+                 },
+                 [%{sticker_id: sticker.id, quantity: 1}]
+               )
+
+      assert errors_on(cs_cash).payment_method != []
+
+      # Stickers only -> 1,52 € (152 cents)
+      {:ok, sticker_order} =
+        Orders.create_order(
+          %{
+            customer_name: "Camille Poste",
+            customer_email: "camille@example.com",
+            delivery_method: "postal",
+            payment_method: "wero",
+            shipping_address: "12 rue de la Paix",
+            shipping_address_complement: "Appt 4",
+            shipping_postal_code: "75002",
+            shipping_city: "Paris",
+            shipping_country: "France"
+          },
+          [%{sticker_id: sticker.id, quantity: 2}]
+        )
+
+      assert sticker_order.delivery_method == "postal"
+      assert sticker_order.shipping_cents == 152
+      assert sticker_order.subtotal_cents == 200
+      assert sticker_order.total_cents == 352
+
+      assert_email_sent(fn email ->
+        assert email.html_body =~ "12 rue de la Paix"
+        assert email.html_body =~ "Appt 4"
+        assert email.html_body =~ "1,52 €"
+        assert email.html_body =~ "3,10 €"
+        assert not (email.html_body =~ "Espèces (Cash)")
+      end)
+
+      # With merch -> 3,10 € (310 cents)
+      {:ok, merch_order} =
+        Orders.create_order(
+          %{
+            customer_name: "Alex Merch",
+            customer_email: "alex@example.com",
+            delivery_method: "postal",
+            payment_method: "rib",
+            shipping_address: "5 avenue Jean Jaurès",
+            shipping_postal_code: "69007",
+            shipping_city: "Lyon",
+            shipping_country: "France"
+          },
+          [%{sticker_id: merch.id, quantity: 1}]
+        )
+
+      assert merch_order.shipping_cents == 310
+      assert merch_order.total_cents == 1810
+
+      # Consume merch confirmation email from mailbox
+      assert_email_sent(fn email ->
+        assert email.html_body =~ "5 avenue Jean Jaurès"
+        assert email.html_body =~ "3,10 €"
+      end)
+
+      # Admin adjusts shipping & adds tracking number
+      {:ok, updated} =
+        Orders.update_order_shipping(sticker_order, %{
+          shipping_cents: 310,
+          tracking_number: "1K00012345678"
+        })
+
+      assert updated.shipping_cents == 310
+      assert updated.total_cents == 510
+      assert updated.tracking_number == "1K00012345678"
+
+      # Filter & search
+      assert length(Orders.list_orders(type: :postal)) == 2
+      assert [found_city] = Orders.list_orders(search: "Lyon")
+      assert found_city.id == merch_order.id
+      assert [found_track] = Orders.list_orders(search: "1K00012345678")
+      assert found_track.id == sticker_order.id
+      assert Orders.dashboard_stats().postal_orders_count == 2
+
+      # Printed email adapts for postal
+      {:ok, printed} = Orders.update_order_status(updated, :printed)
+      assert printed.status == :printed
+
+      assert_email_sent(fn email ->
+        assert email.subject =~ "bientôt postés"
+        assert email.html_body =~ "12 rue de la Paix"
+        assert not (email.html_body =~ "Espèces (Cash)")
+      end)
+
+      # Fulfilled email sends shipped notification with tracking number
+      {:ok, fulfilled} = Orders.update_order_status(printed, :fulfilled)
+      assert fulfilled.status == :fulfilled
+
+      assert_email_sent(fn email ->
+        assert email.subject =~ "expédiée"
+        assert email.html_body =~ "1K00012345678"
+        assert email.html_body =~ "12 rue de la Paix"
+      end)
+    end
+  end
 end

@@ -5,6 +5,7 @@ defmodule StickerShopWeb.Admin.FormParsers do
   """
 
   alias StickerShop.Catalog.{Category, Formats, Sticker}
+  alias StickerShop.Orders.Order
   alias StickerShop.Promotions.Promotion
 
   def effective_payment_method(order) do
@@ -104,6 +105,9 @@ defmodule StickerShopWeb.Admin.FormParsers do
   def status_label(:fulfilled), do: "Livrée"
   def status_label(:cancelled), do: "Annulée"
   def status_label(other), do: to_string(other)
+
+  def status_label(:fulfilled, %Order{delivery_method: "postal"}), do: "Expédiée"
+  def status_label(status, _order), do: status_label(status)
 
   def category_select_options(categories) do
     Enum.map(categories, fn cat ->

@@ -37,7 +37,7 @@
               class="max-w-xl text-xs leading-5 text-zinc-600 dark:text-zinc-400 sm:text-sm sm:leading-6"
             >
               <%= if is_gallery_view? do %>
-                Affiches, linogravures et pièces de l'atelier · remise en main propre.
+                Affiches, linogravures et pièces de l'atelier · remise en main propre ou envoi postal.
               <% else %>
                 Touche un sticker pour choisir ta taille et l'ajouter en 1 geste.
               <% end %>
@@ -137,9 +137,11 @@
           cart_discount_cents={@cart_discount_cents}
           cart_lines={@cart_lines}
           cart_promo_label={@cart_promo_label}
+          cart_shipping_cents={@cart_shipping_cents}
           cart_subtotal_cents={@cart_subtotal_cents}
           cart_total_cents={@cart_total_cents}
           cart_upsell_hints={@cart_upsell_hints}
+          delivery_method={@delivery_method}
           form={@form}
           live_action={@live_action}
           mobile_cart_open={@mobile_cart_open}
@@ -147,6 +149,7 @@
           placed_order={@placed_order}
           promo_code_input={@promo_code_input}
           promo_feedback={@promo_feedback}
+          shipping_rates={@shipping_rates}
         />
       </div>
 

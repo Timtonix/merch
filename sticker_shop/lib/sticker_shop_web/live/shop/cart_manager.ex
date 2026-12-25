@@ -209,6 +209,10 @@ defmodule StickerShopWeb.Shop.CartManager do
   end
 
   def place_order(socket, params) do
+    delivery_method =
+      Map.get(params, "delivery_method") || Map.get(socket.assigns, :delivery_method, "pickup")
+
+    params = Map.put(params, "delivery_method", delivery_method)
     changeset = checkout_changeset(params)
 
     cond do
@@ -225,6 +229,12 @@ defmodule StickerShopWeb.Shop.CartManager do
           customer_name: "#{String.trim(checkout.first_name)} #{String.trim(checkout.last_name)}",
           customer_email: String.trim(checkout.email),
           payment_method: Map.get(checkout, :payment_method),
+          delivery_method: Map.get(checkout, :delivery_method) || "pickup",
+          shipping_address: Map.get(checkout, :shipping_address),
+          shipping_address_complement: Map.get(checkout, :shipping_address_complement),
+          shipping_postal_code: Map.get(checkout, :shipping_postal_code),
+          shipping_city: Map.get(checkout, :shipping_city),
+          shipping_country: Map.get(checkout, :shipping_country),
           promo_code: socket.assigns.applied_promo_code,
           notes: build_order_notes(checkout)
         }
@@ -289,6 +299,7 @@ defmodule StickerShopWeb.Shop.CartManager do
             |> assign(:applied_promo_code, nil)
             |> assign(:promo_code_input, "")
             |> assign(:promo_feedback, nil)
+            |> assign(:delivery_method, "pickup")
             |> assign_cart([])
             |> push_cart_sync()
             |> assign(:placed_order, order)
@@ -353,14 +364,18 @@ defmodule StickerShopWeb.Shop.CartManager do
   def assign_cart(socket, raw_lines) do
     active_promotions = Map.get(socket.assigns, :active_promotions, [])
     applied_code = Map.get(socket.assigns, :applied_promo_code)
+    delivery_method = Map.get(socket.assigns, :delivery_method, "pickup")
     eval = Promotions.evaluate_cart(raw_lines, active_promotions, applied_code)
+    shipping_cents = Orders.estimate_shipping_cents(delivery_method, eval.lines)
 
     socket
     |> assign(:cart_lines, eval.lines)
     |> assign(:cart_count, Enum.reduce(eval.lines, 0, &(&1.quantity + &2)))
     |> assign(:cart_subtotal_cents, eval.subtotal_cents)
     |> assign(:cart_discount_cents, eval.discount_cents)
-    |> assign(:cart_total_cents, eval.total_cents)
+    |> assign(:cart_shipping_cents, shipping_cents)
+    |> assign(:cart_items_total_cents, eval.total_cents)
+    |> assign(:cart_total_cents, eval.total_cents + shipping_cents)
     |> assign(:cart_promo_label, eval.promo_label)
     |> assign(:cart_upsell_hints, eval.upsell_hints)
     |> assign(:eligible_qty_by_promo_id, eval.eligible_qty_by_promo_id)

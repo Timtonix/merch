@@ -7,7 +7,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.Sticker
   alias StickerShop.Orders
-  alias StickerShop.Orders.OrderItem
+  alias StickerShop.Orders.{Order, OrderItem}
 
   attr :admin_order_search, :any, required: true
   attr :all_orders_count, :any, required: true
@@ -24,6 +24,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
   attr :pending_orders_count, :any, required: true
   attr :pending_sticker_orders_count, :any, default: 0
   attr :pending_stickers_count, :any, required: true
+  attr :postal_orders_count, :any, default: 0
   attr :preorder_orders_count, :any, default: 0
   attr :printed_orders_count, :any, required: true
   attr :status_filter, :any, required: true
@@ -293,7 +294,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
           type="text"
           name="query"
           value={@admin_order_search}
-          placeholder="Rechercher nom, email ou #ID..."
+          placeholder="Rechercher nom, email, ville ou #ID..."
           phx-debounce="150"
           class="w-full rounded-xl border border-zinc-200 bg-zinc-50/70 py-1.5 pl-9 pr-8 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
         />
@@ -431,6 +432,21 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
           Préventes ({@preorder_orders_count})
         </button>
         <button
+          id="filter-status-postal"
+          type="button"
+          phx-click="filter_status"
+          phx-value-status="postal"
+          class={[
+            "shrink-0 rounded-xl px-2.5 py-1.5 transition",
+            if(@status_filter == :postal,
+              do: "bg-sky-600 text-white",
+              else: "bg-sky-50 text-sky-800 hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300"
+            )
+          ]}
+        >
+          Envoi postal ({@postal_orders_count})
+        </button>
+        <button
           type="button"
           phx-click="filter_status"
           phx-value-status="all"
@@ -465,6 +481,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
         <% has_merch? = Orders.has_merch?(order) %>
         <% has_stickers? = Orders.has_stickers?(order) %>
         <% has_preorder? = Orders.has_preorder?(order) %>
+        <% is_postal? = Order.postal?(order) %>
         <!-- En-tête propre : Identité + Statut + Montant -->
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
@@ -495,7 +512,15 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                       "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
                   end
                 ]}>
-                  {status_label(order.status)}
+                  {status_label(order.status, order)}
+                </span>
+                <span
+                  :if={is_postal?}
+                  id={"order-postal-badge-#{order.id}"}
+                  class="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-950/80 dark:text-sky-300"
+                >
+                  <.icon name="hero-envelope" class="size-3" />
+                  <span>Envoi postal</span>
                 </span>
                 <span
                   :if={has_merch?}
@@ -528,6 +553,12 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                 {Catalog.format_price_cents(order.total_cents)}
               </span>
             </div>
+            <span
+              :if={is_postal?}
+              class="text-[10px] font-semibold tabular-nums text-sky-700 dark:text-sky-300"
+            >
+              dont {Catalog.format_price_cents(order.shipping_cents || 0)} port
+            </span>
             <span
               :if={order.status != :cancelled}
               class="text-[10px] font-medium tabular-nums text-zinc-400"
@@ -614,7 +645,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               phx-value-status="fulfilled"
               class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
             >
-              Livrée ✓
+              {if is_postal?, do: "Marquer expédiée", else: "Livrée ✓"}
             </button>
             <button
               :if={order.status == :printed}
@@ -625,7 +656,7 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
               phx-value-status="fulfilled"
               class="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
             >
-              Marquer livrée
+              {if is_postal?, do: "Marquer expédiée", else: "Marquer livrée"}
             </button>
 
             <details
@@ -661,9 +692,11 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
                   phx-click="resend_email"
                   phx-value-order_id={order.id}
                   phx-value-type={
-                    if order.status in [:printed, :fulfilled],
-                      do: "printed",
-                      else: "confirmation"
+                    cond do
+                      order.status == :fulfilled and is_postal? -> "shipped"
+                      order.status in [:printed, :fulfilled] -> "printed"
+                      true -> "confirmation"
+                    end
                   }
                   class="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
@@ -686,6 +719,115 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
             </details>
           </div>
         </div>
+
+        <%= if is_postal? do %>
+          <div
+            id={"order-shipping-box-#{order.id}"}
+            class="space-y-2.5 rounded-2xl border border-sky-200/80 bg-sky-50/60 p-3 text-xs dark:border-sky-900/50 dark:bg-sky-950/25"
+          >
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="space-y-0.5">
+                <p class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-900 dark:text-sky-200">
+                  <.icon name="hero-map-pin" class="size-3.5" />
+                  <span>Adresse d'expédition postale</span>
+                </p>
+                <p
+                  id={"order-shipping-address-#{order.id}"}
+                  class="whitespace-pre-line font-medium leading-5 text-zinc-800 dark:text-zinc-100"
+                >
+                  {Order.formatted_shipping_address(order)}
+                </p>
+              </div>
+              <button
+                id={"copy-shipping-address-#{order.id}"}
+                type="button"
+                phx-hook=".CopyShippingAddress"
+                data-address={Order.formatted_shipping_address(order)}
+                class="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 shadow-2xs transition hover:bg-sky-50 active:scale-95 dark:border-sky-700 dark:bg-zinc-900 dark:text-sky-200"
+              >
+                <.icon name="hero-clipboard-document" class="size-3.5" />
+                <span data-copy-label>Copier l'adresse</span>
+              </button>
+            </div>
+
+            <div
+              :if={order.status != :cancelled}
+              class="flex flex-wrap items-center justify-between gap-2 border-t border-sky-200/70 pt-2 dark:border-sky-900/50"
+            >
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-semibold text-sky-900 dark:text-sky-200">
+                  Frais de port :
+                </span>
+                <button
+                  id={"order-#{order.id}-shipping-stickers"}
+                  type="button"
+                  phx-click="update_order_shipping"
+                  phx-value-order_id={order.id}
+                  phx-value-shipping_cents={Orders.shipping_stickers_cents()}
+                  class={[
+                    "rounded-lg border px-2 py-1 text-[10px] font-bold transition",
+                    if(order.shipping_cents == Orders.shipping_stickers_cents(),
+                      do: "border-sky-700 bg-sky-700 text-white",
+                      else:
+                        "border-sky-200 bg-white text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-zinc-900 dark:text-sky-200"
+                    )
+                  ]}
+                >
+                  {Catalog.format_price_cents(Orders.shipping_stickers_cents())} (20 g)
+                </button>
+                <button
+                  id={"order-#{order.id}-shipping-merch"}
+                  type="button"
+                  phx-click="update_order_shipping"
+                  phx-value-order_id={order.id}
+                  phx-value-shipping_cents={Orders.shipping_merch_cents()}
+                  class={[
+                    "rounded-lg border px-2 py-1 text-[10px] font-bold transition",
+                    if(order.shipping_cents == Orders.shipping_merch_cents(),
+                      do: "border-sky-700 bg-sky-700 text-white",
+                      else:
+                        "border-sky-200 bg-white text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-zinc-900 dark:text-sky-200"
+                    )
+                  ]}
+                >
+                  {Catalog.format_price_cents(Orders.shipping_merch_cents())} (100 g)
+                </button>
+              </div>
+
+              <form
+                id={"order-tracking-form-#{order.id}"}
+                phx-submit="update_order_shipping"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <input type="hidden" name="order_id" value={order.id} />
+                <input
+                  id={"order-shipping-euros-#{order.id}"}
+                  type="text"
+                  name="shipping_euros"
+                  value={:erlang.float_to_binary((order.shipping_cents || 0) / 100.0, decimals: 2)}
+                  aria-label="Frais de port en euros"
+                  placeholder="Port €"
+                  class="w-16 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-semibold tabular-nums text-zinc-900 focus:border-sky-600 focus:outline-hidden dark:border-sky-800 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <input
+                  id={"order-tracking-input-#{order.id}"}
+                  type="text"
+                  name="tracking_number"
+                  value={order.tracking_number || ""}
+                  placeholder="N° de suivi (optionnel)"
+                  class="w-40 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] text-zinc-900 placeholder-zinc-400 focus:border-sky-600 focus:outline-hidden dark:border-sky-800 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <button
+                  id={"save-shipping-#{order.id}"}
+                  type="submit"
+                  class="rounded-lg bg-sky-700 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-sky-600"
+                >
+                  Enregistrer
+                </button>
+              </form>
+            </div>
+          </div>
+        <% end %>
 
         <%= if is_binary(order.notes) and String.trim(order.notes) != "" do %>
           <div class="flex items-center gap-2 rounded-2xl border border-amber-200/70 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
@@ -897,6 +1039,33 @@ defmodule StickerShopWeb.Admin.OrdersComponents do
         </button>
       </div>
     </div>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyShippingAddress">
+      export default {
+        mounted() {
+          this.onClick = async () => {
+            const addr = this.el.dataset.address || "";
+            if (!addr) return;
+            const labelEl = this.el.querySelector("[data-copy-label]");
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(addr);
+              }
+              if (labelEl) {
+                labelEl.textContent = "Adresse copiée ✓";
+                setTimeout(() => { labelEl.textContent = "Copier l'adresse"; }, 1800);
+              }
+            } catch (_e) {
+              if (labelEl) labelEl.textContent = "Échec de copie";
+            }
+          };
+          this.el.addEventListener("click", this.onClick);
+        },
+        destroyed() {
+          if (this.onClick) this.el.removeEventListener("click", this.onClick);
+        }
+      };
+    </script>
     """
   end
 

@@ -84,9 +84,18 @@ defmodule StickerShop.Orders.OrderNotifier do
     content_type = Orders.order_content_type(order)
 
     subject_str =
-      case content_type do
-        :stickers_only -> "Tes stickers sont imprimés ! (Commande ##{order.id})"
-        _ -> "Ta commande est prête ! (Commande ##{order.id})"
+      cond do
+        Order.postal?(order) and content_type == :stickers_only ->
+          "Tes stickers sont imprimés et bientôt postés ! (Commande ##{order.id})"
+
+        Order.postal?(order) ->
+          "Ta commande est prête pour l'envoi ! (Commande ##{order.id})"
+
+        content_type == :stickers_only ->
+          "Tes stickers sont imprimés ! (Commande ##{order.id})"
+
+        true ->
+          "Ta commande est prête ! (Commande ##{order.id})"
       end
 
     email =
@@ -99,6 +108,25 @@ defmodule StickerShop.Orders.OrderNotifier do
       |> text_body(printed_text(order, info, content_type))
 
     deliver_safely(email, "impression commande ##{order.id}")
+  end
+
+  @doc """
+  Envoie l'email automatique lorsqu'une commande postale a été expédiée.
+  """
+  def deliver_order_shipped(%Order{} = order) do
+    order = Repo.preload(order, order_items: [:sticker, :variant])
+    info = config_info()
+
+    email =
+      new()
+      |> to({order.customer_name, order.customer_email})
+      |> from({info.from_name, info.from_email})
+      |> maybe_put_reply_to(info.reply_to)
+      |> subject("Ta commande ##{order.id} a été expédiée ! ✉️")
+      |> html_body(shipped_html(order))
+      |> text_body(shipped_text(order))
+
+    deliver_safely(email, "expédition commande ##{order.id}")
   end
 
   defp maybe_put_reply_to(email, nil), do: email
@@ -148,8 +176,24 @@ defmodule StickerShop.Orders.OrderNotifier do
     items_html = render_items_rows_html(order.order_items)
 
     {brand_header, item_col_label, cash_detail, footer_line} =
-      case content_type do
-        :merch_only ->
+      cond do
+        Order.postal?(order) and content_type == :merch_only ->
+          {
+            "Atelier Timtomerch · Confirmation",
+            "Article & Détails",
+            nil,
+            "✉️ Tu recevras un mail dès que ta commande sera prête, puis lors de son expédition postale !"
+          }
+
+        Order.postal?(order) ->
+          {
+            "Atelier Stickers · Confirmation",
+            if(content_type == :stickers_only, do: "Sticker & Format", else: "Article & Détails"),
+            nil,
+            "✉️ Tu recevras un mail dès que ta commande sera prête, puis lors de son expédition postale !"
+          }
+
+        content_type == :merch_only ->
           {
             "Atelier Timtomerch · Confirmation",
             "Article & Détails",
@@ -157,7 +201,7 @@ defmodule StickerShop.Orders.OrderNotifier do
             "Tu recevras un nouveau mail dès que ta commande sera prête à être récupérée !"
           }
 
-        :mixed ->
+        content_type == :mixed ->
           {
             "Atelier Timtomerch · Confirmation",
             "Article & Détails",
@@ -165,13 +209,20 @@ defmodule StickerShop.Orders.OrderNotifier do
             "Tu recevras un nouveau mail dès que tes stickers seront imprimés et ta commande prête !"
           }
 
-        _ ->
+        true ->
           {
             "Atelier Stickers · Confirmation",
             "Sticker & Format",
             "directement lors de la remise en main propre des stickers.",
             "🖨️ Tu recevras un nouveau mail dès que tes stickers auront été imprimés et seront prêts à être récupérés !"
           }
+      end
+
+    cash_item_html =
+      if cash_detail do
+        "<li><strong>Espèces (Cash) :</strong> #{cash_detail}</li>"
+      else
+        ""
       end
 
     wero_detail =
@@ -231,6 +282,7 @@ defmodule StickerShop.Orders.OrderNotifier do
             </tbody>
             <tfoot>
               #{discount_rows_html(order)}
+              #{shipping_row_html(order)}
               <tr>
                 <td colspan="2" style="padding: 14px 0 4px 0; font-weight: 700; font-size: 16px;">Total à régler</td>
                 <td style="padding: 14px 0 4px 0; font-weight: 800; font-size: 18px; text-align: right; color: #18181b;">#{total_formatted}</td>
@@ -238,6 +290,7 @@ defmodule StickerShop.Orders.OrderNotifier do
             </tfoot>
           </table>
 
+          #{shipping_address_html(order)}
           #{notes_section}
 
           <div style="margin-top: 24px; padding: 18px 20px; background-color: #fafafa; border: 1px solid #e4e4e7; border-radius: 16px;">
@@ -248,7 +301,7 @@ defmodule StickerShop.Orders.OrderNotifier do
               Pour régler ta commande de <strong>#{total_formatted}</strong>, tu peux utiliser l'un des moyens suivants (n'oublie pas d'indiquer <strong>Commande ##{order.id}</strong>) :
             </p>
             <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #27272a; line-height: 1.7;">
-              <li><strong>Espèces (Cash) :</strong> #{cash_detail}</li>
+              #{cash_item_html}
               <li><strong>Wero :</strong> paiement mobile instantané #{wero_detail}.</li>
               <li><strong>Virement bancaire (RIB) :</strong> sur demande — je t'envoie mon RIB directement (il suffit de répondre à ce mail ou de me le demander).</li>
             </ul>
@@ -273,15 +326,25 @@ defmodule StickerShop.Orders.OrderNotifier do
         do: "directement lors de la remise en main propre des stickers.",
         else: "directement lors de la remise en main propre."
 
+    cash_payment_line =
+      if Order.postal?(order) do
+        ""
+      else
+        "- Espèces (Cash) : #{cash_line}\n"
+      end
+
     ready_line =
-      case content_type do
-        :merch_only ->
+      cond do
+        Order.postal?(order) ->
+          "Tu recevras un mail dès que ta commande sera prête, puis lors de son expédition postale !"
+
+        content_type == :merch_only ->
           "Tu recevras un second email dès que ta commande sera prête !"
 
-        :mixed ->
+        content_type == :mixed ->
           "Tu recevras un second email dès que tes stickers seront imprimés et ta commande prête !"
 
-        _ ->
+        true ->
           "Tu recevras un second email dès que tes stickers seront imprimés !"
       end
 
@@ -308,11 +371,10 @@ defmodule StickerShop.Orders.OrderNotifier do
     ----------------------------------------
     #{items_text}
     ----------------------------------------
-    #{discount_rows_text(order)}TOTAL À RÉGLER : #{total_formatted}
-    #{notes_text}
+    #{discount_rows_text(order)}#{shipping_row_text(order)}TOTAL À RÉGLER : #{total_formatted}
+    #{shipping_address_text(order)}#{notes_text}
     MOYENS DE PAIEMENT POSSIBLES :
-    - Espèces (Cash) : #{cash_line}
-    - Wero : paiement mobile instantané#{wero_detail} (indique "Commande ##{order.id}").
+    #{cash_payment_line}- Wero : paiement mobile instantané#{wero_detail} (indique "Commande ##{order.id}").
     - Virement bancaire (RIB) : sur demande, je t'envoie mon RIB moi-même (réponds simplement à ce mail).
 
     #{ready_line}
@@ -324,8 +386,19 @@ defmodule StickerShop.Orders.OrderNotifier do
     items_html = render_items_rows_html(order.order_items)
 
     {brand_header, hero_title, item_col_label, pickup_text} =
-      case content_type do
-        :stickers_only ->
+      cond do
+        Order.postal?(order) ->
+          {
+            "Atelier · Préparation d'envoi postal",
+            if(content_type == :stickers_only,
+              do: "Tes stickers sont imprimés ! 🎉",
+              else: "Ta commande est prête pour l'envoi ! 🎉"
+            ),
+            if(content_type == :stickers_only, do: "Sticker & Format", else: "Article & Détails"),
+            "Ta commande est prête et va bientôt être postée à l'adresse enregistrée. Tu recevras un email de confirmation dès son expédition !"
+          }
+
+        content_type == :stickers_only ->
           {
             "Atelier Stickers · Impression terminée",
             "Tes stickers sont imprimés ! 🎉",
@@ -333,7 +406,7 @@ defmodule StickerShop.Orders.OrderNotifier do
             info.pickup_instructions
           }
 
-        _ ->
+        true ->
           pickup =
             if info.pickup_instructions == @default_pickup_instructions,
               do: @default_merch_pickup_instructions,
@@ -345,6 +418,13 @@ defmodule StickerShop.Orders.OrderNotifier do
             "Article & Détails",
             pickup
           }
+      end
+
+    printed_cash_html =
+      if Order.postal?(order) do
+        ""
+      else
+        "<li><strong>Espèces (Cash) :</strong> lors de la remise en main propre.</li>"
       end
 
     wero_detail =
@@ -398,6 +478,7 @@ defmodule StickerShop.Orders.OrderNotifier do
             </tbody>
             <tfoot>
               #{discount_rows_html(order)}
+              #{shipping_row_html(order)}
               <tr>
                 <td colspan="2" style="padding: 14px 0 4px 0; font-weight: 700; font-size: 15px;">Montant total</td>
                 <td style="padding: 14px 0 4px 0; font-weight: 800; font-size: 17px; text-align: right; color: #18181b;">#{total_formatted}</td>
@@ -405,10 +486,12 @@ defmodule StickerShop.Orders.OrderNotifier do
             </tfoot>
           </table>
 
+          #{shipping_address_html(order)}
+
           <div style="margin-top: 22px; padding: 16px 18px; background-color: #fafafa; border: 1px solid #e4e4e7; border-radius: 14px; font-size: 13px; color: #3f3f46; line-height: 1.6;">
             <strong>Rappel des moyens de paiement (si ce n'est pas déjà réglé) :</strong>
             <ul style="margin: 6px 0 0 0; padding-left: 18px;">
-              <li><strong>Espèces (Cash) :</strong> lors de la remise en main propre.</li>
+              #{printed_cash_html}
               <li><strong>Wero :</strong> paiement mobile #{wero_detail}.</li>
               <li><strong>Virement (RIB) :</strong> sur demande (je te l'envoie moi-même).</li>
             </ul>
@@ -425,14 +508,20 @@ defmodule StickerShop.Orders.OrderNotifier do
     items_text = render_items_text(order.order_items)
 
     {intro_line, pickup_text} =
-      case content_type do
-        :stickers_only ->
+      cond do
+        Order.postal?(order) ->
+          {
+            "Bonne nouvelle : ta commande ##{order.id} est prête pour l'envoi postal !",
+            "Elle va bientôt être postée à l'adresse enregistrée. Tu recevras un email de confirmation dès son expédition."
+          }
+
+        content_type == :stickers_only ->
           {
             "Bonne nouvelle : les stickers de ta commande ##{order.id} ont été imprimés !",
             info.pickup_instructions
           }
 
-        _ ->
+        true ->
           pickup =
             if info.pickup_instructions == @default_pickup_instructions,
               do: @default_merch_pickup_instructions,
@@ -440,6 +529,9 @@ defmodule StickerShop.Orders.OrderNotifier do
 
           {"Bonne nouvelle : ta commande ##{order.id} est prête !", pickup}
       end
+
+    printed_cash_line =
+      if Order.postal?(order), do: "", else: "- Espèces (Cash) à la remise en main propre\n"
 
     """
     Bonjour #{order.customer_name},
@@ -452,14 +544,119 @@ defmodule StickerShop.Orders.OrderNotifier do
     ----------------------------------------
     #{items_text}
     ----------------------------------------
-    #{discount_rows_text(order)}TOTAL : #{total_formatted}
-
+    #{discount_rows_text(order)}#{shipping_row_text(order)}TOTAL : #{total_formatted}
+    #{shipping_address_text(order)}
     Rappel paiement (si pas encore réglé) :
-    - Espèces (Cash) à la remise en main propre
-    - Wero
+    #{printed_cash_line}- Wero
     - Virement (RIB envoyé sur demande)
 
     À très vite !
+    """
+  end
+
+  defp shipped_html(order) do
+    total_formatted = Catalog.format_price_cents(order.total_cents)
+    items_html = render_items_rows_html(order.order_items)
+
+    tracking_html =
+      if is_binary(order.tracking_number) and String.trim(order.tracking_number) != "" do
+        """
+        <div style="margin-bottom: 20px; padding: 14px 18px; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 14px; color: #1e3a8a; font-size: 14px;">
+          <strong>Numéro de suivi :</strong>
+          <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700;">#{escape_html(order.tracking_number)}</span>
+        </div>
+        """
+      else
+        ""
+      end
+
+    """
+    <!DOCTYPE html>
+    <html lang="fr">
+    <head>
+      <meta charset="utf-8">
+      <title>Commande ##{order.id} expédiée</title>
+    </head>
+    <body style="margin: 0; padding: 24px 12px; background-color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #18181b;">
+      <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e4e4e7;">
+        <div style="background-color: #1d4ed8; color: #ffffff; padding: 24px 28px;">
+          <p style="margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em; color: #bfdbfe;">
+            Atelier · Expédition postale
+          </p>
+          <h1 style="margin: 6px 0 0 0; font-size: 22px; font-weight: 700;">
+            Ta commande est en route ! ✉️
+          </h1>
+          <p style="margin: 6px 0 0 0; font-size: 14px; color: #dbeafe;">
+            Commande <strong>##{order.id}</strong> pour #{escape_html(order.customer_name)}
+          </p>
+        </div>
+
+        <div style="padding: 24px 28px;">
+          <div style="margin-bottom: 20px; padding: 16px 18px; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 14px; color: #1e40af; font-size: 14px; line-height: 1.5;">
+            Ton enveloppe a été postée ! Elle devrait arriver prochainement dans ta boîte aux lettres.
+          </div>
+
+          #{tracking_html}
+          #{shipping_address_html(order)}
+
+          <h2 style="margin: 20px 0 12px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #52525b;">
+            Contenu de ta commande ##{order.id}
+          </h2>
+
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+            <thead>
+              <tr style="border-bottom: 1px solid #e4e4e7; text-align: left; color: #71717a; font-size: 12px;">
+                <th style="padding: 8px 0;">Article</th>
+                <th style="padding: 8px 8px; text-align: center;">Qté</th>
+                <th style="padding: 8px 0; text-align: right;">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              #{items_html}
+            </tbody>
+            <tfoot>
+              #{discount_rows_html(order)}
+              #{shipping_row_html(order)}
+              <tr>
+                <td colspan="2" style="padding: 14px 0 4px 0; font-weight: 700; font-size: 15px;">Montant total</td>
+                <td style="padding: 14px 0 4px 0; font-weight: 800; font-size: 17px; text-align: right; color: #18181b;">#{total_formatted}</td>
+              </tr>
+            </tfoot>
+          </table>
+
+          <p style="margin: 20px 0 0 0; font-size: 13px; color: #71717a; line-height: 1.5;">
+            Merci beaucoup pour ton soutien ! N'hésite pas à répondre à ce mail si tu as la moindre question.
+          </p>
+        </div>
+      </div>
+    </body>
+    </html>
+    """
+  end
+
+  defp shipped_text(order) do
+    total_formatted = Catalog.format_price_cents(order.total_cents)
+    items_text = render_items_text(order.order_items)
+
+    tracking_text =
+      if is_binary(order.tracking_number) and String.trim(order.tracking_number) != "" do
+        "\nNUMÉRO DE SUIVI : #{order.tracking_number}\n"
+      else
+        ""
+      end
+
+    """
+    Bonjour #{order.customer_name},
+
+    Bonne nouvelle : ta commande ##{order.id} a été expédiée par voie postale !
+    #{tracking_text}#{shipping_address_text(order)}
+    CONTENU DE TA COMMANDE ##{order.id}
+    ----------------------------------------
+    #{items_text}
+    ----------------------------------------
+    #{discount_rows_text(order)}#{shipping_row_text(order)}TOTAL : #{total_formatted}
+
+    Merci beaucoup pour ton soutien !
     """
   end
 
@@ -603,6 +800,60 @@ defmodule StickerShop.Orders.OrderNotifier do
   end
 
   defp discount_rows_text(_order), do: ""
+
+  defp shipping_row_html(%Order{} = order) do
+    if Order.postal?(order) do
+      stickers_price = Catalog.format_price_cents(Orders.shipping_stickers_cents())
+      merch_price = Catalog.format_price_cents(Orders.shipping_merch_cents())
+
+      """
+      <tr>
+        <td colspan="2" style="padding: 6px 0 4px 0; font-size: 13px; color: #52525b;">
+          Frais de port (Envoi postal · indicatif selon poids)
+          <div style="font-size: 11px; color: #71717a;">Lettre simple #{stickers_price} (≤ 20 g) · #{merch_price} (≤ 100 g)</div>
+        </td>
+        <td style="padding: 6px 0 4px 0; font-size: 13px; font-weight: 600; text-align: right; color: #18181b;">#{Catalog.format_price_cents(order.shipping_cents || 0)}</td>
+      </tr>
+      """
+    else
+      ""
+    end
+  end
+
+  defp shipping_row_text(%Order{} = order) do
+    if Order.postal?(order) do
+      stickers_price = Catalog.format_price_cents(Orders.shipping_stickers_cents())
+      merch_price = Catalog.format_price_cents(Orders.shipping_merch_cents())
+
+      "FRAIS DE PORT (indicatif : #{stickers_price} ≤ 20g / #{merch_price} ≤ 100g) : #{Catalog.format_price_cents(order.shipping_cents || 0)}\n"
+    else
+      ""
+    end
+  end
+
+  defp shipping_address_html(%Order{} = order) do
+    case Order.formatted_shipping_address(order) do
+      nil ->
+        ""
+
+      addr ->
+        formatted = addr |> escape_html() |> String.replace("\n", "<br>")
+
+        """
+        <div style="margin-top: 16px; padding: 14px 18px; background-color: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 12px; font-size: 13px; color: #27272a; line-height: 1.5;">
+          <strong style="display: block; margin-bottom: 4px; color: #18181b;">📮 Adresse de livraison postale :</strong>
+          #{formatted}
+        </div>
+        """
+    end
+  end
+
+  defp shipping_address_text(%Order{} = order) do
+    case Order.formatted_shipping_address(order) do
+      nil -> ""
+      addr -> "\nADRESSE DE LIVRAISON POSTALE :\n#{addr}\n"
+    end
+  end
 
   defp escape_html(nil), do: ""
 

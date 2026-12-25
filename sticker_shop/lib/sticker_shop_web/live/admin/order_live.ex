@@ -6,7 +6,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
   alias StickerShop.Catalog
   alias StickerShop.CustomStickers
   alias StickerShop.Orders
-  alias StickerShop.Orders.OrderNotifier
+  alias StickerShop.Orders.{Order, OrderNotifier}
   alias StickerShop.Promotions
 
   alias StickerShopWeb.Admin.{
@@ -127,6 +127,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
         "paid" -> :paid
         "merch" -> :merch
         "preorder" -> :preorder
+        "postal" -> :postal
         _ -> :pending
       end
 
@@ -187,10 +188,18 @@ defmodule StickerShopWeb.Admin.OrderLive do
          {:ok, status_atom} <- parse_order_status(status),
          {:ok, _updated} <- Orders.update_order_status(order, status_atom) do
       extra_msg =
-        if status_atom == :printed and order.status != :printed do
-          " (email d'impression envoyé à #{order.customer_email})"
-        else
-          ""
+        cond do
+          status_atom == :printed and order.status != :printed and Order.postal?(order) ->
+            " (email de préparation envoyé à #{order.customer_email})"
+
+          status_atom == :printed and order.status != :printed ->
+            " (email d'impression envoyé à #{order.customer_email})"
+
+          status_atom == :fulfilled and order.status != :fulfilled and Order.postal?(order) ->
+            " (email d'expédition envoyé à #{order.customer_email})"
+
+          true ->
+            ""
         end
 
       {:noreply,
@@ -267,6 +276,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
       result =
         case type do
           "printed" -> OrderNotifier.deliver_order_printed(order)
+          "shipped" -> OrderNotifier.deliver_order_shipped(order)
           _ -> OrderNotifier.deliver_order_confirmation(order)
         end
 
@@ -290,6 +300,54 @@ defmodule StickerShopWeb.Admin.OrderLive do
     else
       _ ->
         {:noreply, put_flash(socket, :error, "Commande introuvable.")}
+    end
+  end
+
+  def handle_event("update_order_shipping", %{"order_id" => id} = params, socket) do
+    with {order_id, ""} <- Integer.parse(id),
+         order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == order_id)),
+         {:ok, shipping_attrs} <- build_shipping_update_attrs(order, params),
+         {:ok, _updated} <- Orders.update_order_shipping(order, shipping_attrs) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Envoi postal mis à jour pour la commande ##{order_id}.")
+       |> refresh_all()}
+    else
+      {:error, %Ecto.Changeset{}} ->
+        {:noreply, put_flash(socket, :error, "Valeurs d'envoi postal invalides.")}
+
+      {:error, msg} when is_binary(msg) ->
+        {:noreply, put_flash(socket, :error, msg)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Impossible de mettre à jour l'envoi postal.")}
+    end
+  end
+
+  def handle_event("ship_order", %{"order_id" => id} = params, socket) do
+    with {order_id, ""} <- Integer.parse(id),
+         order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == order_id)) do
+      opts =
+        case Map.fetch(params, "tracking_number") do
+          {:ok, tn} -> [tracking_number: tn]
+          :error -> []
+        end
+
+      case Orders.update_order_status(order, :fulfilled, opts) do
+        {:ok, _updated} ->
+          {:noreply,
+           socket
+           |> put_flash(
+             :info,
+             "Commande ##{order_id} marquée comme expédiée (email envoyé à #{order.customer_email})."
+           )
+           |> refresh_all()}
+
+        _ ->
+          {:noreply, put_flash(socket, :error, "Impossible de marquer la commande expédiée.")}
+      end
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Commande introuvable.")}
     end
   end
 
@@ -446,6 +504,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:pending_merch_orders_count, stats.pending_merch_orders_count)
     |> assign(:pending_sticker_orders_count, stats.pending_sticker_orders_count)
     |> assign(:preorder_orders_count, stats.preorder_orders_count)
+    |> assign(:postal_orders_count, stats.postal_orders_count)
     |> assign(:payment_summary, stats.payment_summary)
     |> assign(:cost_summary, stats.cost_summary)
     |> assign(:pending_stickers_count, stats.pending_stickers_count)
@@ -469,6 +528,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
         :paid -> [payment: :paid]
         :merch -> [type: :merch]
         :preorder -> [type: :preorder]
+        :postal -> [type: :postal]
         status when is_atom(status) -> [status: status]
       end
 
@@ -484,5 +544,32 @@ defmodule StickerShopWeb.Admin.OrderLive do
     |> assign(:orders, orders)
     |> assign(:filtered_orders, orders)
     |> assign(:has_more_orders, has_more)
+  end
+
+  defp build_shipping_update_attrs(order, params) do
+    attrs =
+      if Map.has_key?(params, "tracking_number") do
+        %{"tracking_number" => Map.get(params, "tracking_number")}
+      else
+        %{}
+      end
+
+    cond do
+      Map.has_key?(params, "shipping_cents") ->
+        case Integer.parse(to_string(params["shipping_cents"])) do
+          {cents, ""} when cents >= 0 -> {:ok, Map.put(attrs, "shipping_cents", cents)}
+          _ -> {:error, "Montant de frais de port invalide."}
+        end
+
+      Map.has_key?(params, "shipping_euros") ->
+        case parse_optional_non_neg_price_cents(params["shipping_euros"]) do
+          {:ok, nil} -> {:ok, Map.put(attrs, "shipping_cents", order.shipping_cents || 0)}
+          {:ok, cents} -> {:ok, Map.put(attrs, "shipping_cents", cents)}
+          {:error, msg} -> {:error, msg}
+        end
+
+      true ->
+        {:ok, Map.put(attrs, "shipping_cents", order.shipping_cents || 0)}
+    end
   end
 end

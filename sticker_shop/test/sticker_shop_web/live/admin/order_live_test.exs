@@ -1071,4 +1071,62 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     assert has_element?(view, "#order-card-#{order1.id}")
     assert Orders.get_order!(order1.id).status == :pending
   end
+
+  test "filters postal orders, shows address, updates shipping cost and tracking, and marks shipped",
+       %{conn: conn, order1: order1} do
+    {:ok, sticker} =
+      Catalog.create_sticker(%{
+        name: "Sticker Admin Postal",
+        unit_price_cents: 100,
+        image_path: "/images/stickers/phoenix.svg",
+        width_mm: 60,
+        height_mm: 60
+      })
+
+    {:ok, postal_order} =
+      Orders.create_order(
+        %{
+          customer_name: "Jules Lettre",
+          customer_email: "jules@example.com",
+          delivery_method: "postal",
+          payment_method: "wero",
+          shipping_address: "42 rue Nationale",
+          shipping_postal_code: "59000",
+          shipping_city: "Lille",
+          shipping_country: "France"
+        },
+        [%{sticker_id: sticker.id, quantity: 2}]
+      )
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    view |> element("#filter-status-postal") |> render_click()
+    assert has_element?(view, "#order-card-#{postal_order.id}")
+    refute has_element?(view, "#order-card-#{order1.id}")
+    assert has_element?(view, "#order-shipping-address-#{postal_order.id}", "42 rue Nationale")
+    assert has_element?(view, "#copy-shipping-address-#{postal_order.id}")
+
+    # Adjust shipping to 100g rate (3,10 €)
+    view |> element("#order-#{postal_order.id}-shipping-merch") |> render_click()
+    assert Orders.get_order!(postal_order.id).shipping_cents == 310
+    assert Orders.get_order!(postal_order.id).total_cents == 510
+
+    # Save tracking number and custom shipping cost
+    view
+    |> form("#order-tracking-form-#{postal_order.id}",
+      shipping_euros: "3.10",
+      tracking_number: "SUIVI-987"
+    )
+    |> render_submit()
+
+    assert Orders.get_order!(postal_order.id).tracking_number == "SUIVI-987"
+
+    # Mark printed then shipped
+    view |> element("#mark-printed-#{postal_order.id}") |> render_click()
+    assert has_element?(view, "#mark-fulfilled-#{postal_order.id}", "Marquer expédiée")
+    view |> element("#mark-fulfilled-#{postal_order.id}") |> render_click()
+    assert has_element?(view, "#order-card-#{postal_order.id}", "Expédiée")
+    assert Orders.get_order!(postal_order.id).status == :fulfilled
+  end
 end

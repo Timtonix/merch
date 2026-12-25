@@ -6,15 +6,18 @@ defmodule StickerShopWeb.Shop.CartComponents do
 
   alias StickerShop.Catalog
   alias StickerShop.Orders
+  alias StickerShop.Orders.Order
 
   attr :applied_promo_code, :any, required: true
   attr :cart_count, :any, required: true
   attr :cart_discount_cents, :any, required: true
   attr :cart_lines, :any, required: true
   attr :cart_promo_label, :any, required: true
+  attr :cart_shipping_cents, :any, default: 0
   attr :cart_subtotal_cents, :any, required: true
   attr :cart_total_cents, :any, required: true
   attr :cart_upsell_hints, :any, required: true
+  attr :delivery_method, :any, default: "pickup"
   attr :form, :any, required: true
   attr :live_action, :any, default: :index
   attr :mobile_cart_open, :any, required: true
@@ -22,6 +25,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
   attr :placed_order, :any, required: true
   attr :promo_code_input, :any, required: true
   attr :promo_feedback, :any, required: true
+  attr :shipping_rates, :any, default: %{stickers_cents: 152, merch_cents: 310}
 
   def cart_drawer_and_sidebar(assigns) do
     ~H"""
@@ -81,15 +85,38 @@ defmodule StickerShopWeb.Shop.CartComponents do
             <span class="font-bold text-zinc-900 dark:text-zinc-100">
               {Catalog.format_price_cents(@placed_order.total_cents)}
             </span>
-            <%= case order_type do %>
-              <% :merch_only -> %>
+            <%= cond do %>
+              <% Order.postal?(@placed_order) -> %>
+                est transmise à l'atelier pour un envoi postal. Tu recevras un mail dès qu'elle sera prête, puis lors de son expédition !
+              <% order_type in [:merch_only, :mixed] -> %>
                 est transmise à l'atelier. Tu recevras un nouveau mail dès que ta commande sera prête !
-              <% :mixed -> %>
-                est transmise à l'atelier. Tu recevras un nouveau mail dès que ta commande sera prête !
-              <% _ -> %>
+              <% true -> %>
                 est transmise à l'atelier. Tu recevras un nouveau mail dès que les stickers seront imprimés !
             <% end %>
           </p>
+
+          <div
+            :if={Order.postal?(@placed_order)}
+            id="confirmation-shipping-address"
+            class="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/35"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                Envoi postal
+              </span>
+              <span class="font-semibold tabular-nums text-indigo-800 dark:text-indigo-300">
+                Port estimé : {Catalog.format_price_cents(@placed_order.shipping_cents || 0)}
+              </span>
+            </div>
+            <p class="mt-2 whitespace-pre-line font-medium leading-5 text-indigo-950 dark:text-indigo-100">
+              {Order.formatted_shipping_address(@placed_order)}
+            </p>
+            <p class="mt-1.5 text-[11px] text-indigo-800/80 dark:text-indigo-300/80">
+              Tarif indicatif lettre simple ({Catalog.format_price_cents(
+                @shipping_rates.stickers_cents
+              )} ≤ 20 g · {Catalog.format_price_cents(@shipping_rates.merch_cents)} ≤ 100 g), ajusté selon le poids réel.
+            </p>
+          </div>
 
           <!-- Encart Moyens de paiement possibles -->
           <div
@@ -100,7 +127,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
               Moyens de paiement possibles
             </h3>
             <ul class="mt-2.5 space-y-2 text-zinc-600 dark:text-zinc-300">
-              <li class="flex items-start gap-2">
+              <li :if={not Order.postal?(@placed_order)} class="flex items-start gap-2">
                 <.icon
                   name="hero-banknotes"
                   class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
@@ -398,6 +425,17 @@ defmodule StickerShopWeb.Shop.CartComponents do
             </div>
           <% end %>
 
+          <div
+            :if={@delivery_method == "postal" and @cart_count > 0}
+            id="checkout-shipping"
+            class="flex items-baseline justify-between text-xs text-zinc-600 dark:text-zinc-300"
+          >
+            <span>Envoi postal (estimé)</span>
+            <span class="font-semibold tabular-nums">
+              {Catalog.format_price_cents(@cart_shipping_cents)}
+            </span>
+          </div>
+
           <div class="flex items-baseline justify-between">
             <span class="text-sm font-medium text-zinc-600 dark:text-zinc-400">Total</span>
             <span
@@ -416,6 +454,103 @@ defmodule StickerShopWeb.Shop.CartComponents do
           phx-submit="place_order"
           class="mt-4 space-y-2"
         >
+          <div class="space-y-1.5">
+            <span class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              Mode de réception
+            </span>
+            <input type="hidden" name="checkout[delivery_method]" value={@delivery_method} />
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                id="delivery-method-pickup"
+                type="button"
+                phx-click="set_delivery_method"
+                phx-value-method="pickup"
+                aria-pressed={to_string(@delivery_method != "postal")}
+                class={[
+                  "flex flex-col items-start rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                  if(@delivery_method != "postal",
+                    do:
+                      "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900",
+                    else:
+                      "border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-200"
+                  )
+                ]}
+              >
+                <span class="text-xs font-bold">Main propre</span>
+                <span class="text-[10px] opacity-80">Gratuit</span>
+              </button>
+              <button
+                id="delivery-method-postal"
+                type="button"
+                phx-click="set_delivery_method"
+                phx-value-method="postal"
+                aria-pressed={to_string(@delivery_method == "postal")}
+                class={[
+                  "flex flex-col items-start rounded-xl border px-3 py-2 text-left transition active:scale-[0.98]",
+                  if(@delivery_method == "postal",
+                    do:
+                      "border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500",
+                    else:
+                      "border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-200"
+                  )
+                ]}
+              >
+                <span class="text-xs font-bold">Envoi postal</span>
+                <span class="text-[10px] opacity-80">
+                  dès {Catalog.format_price_cents(@shipping_rates.stickers_cents)}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            :if={@delivery_method == "postal"}
+            id="postal-shipping-fields"
+            class="space-y-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/25"
+          >
+            <p class="text-[11px] leading-snug text-indigo-900 dark:text-indigo-200">
+              Lettre simple :
+              <strong>{Catalog.format_price_cents(@shipping_rates.stickers_cents)}</strong>
+              (≤ 20 g, stickers) ·
+              <strong>{Catalog.format_price_cents(@shipping_rates.merch_cents)}</strong>
+              (≤ 100 g, avec merch/galerie).
+              <span class="opacity-85">Tarif indicatif ajusté selon le poids réel.</span>
+            </p>
+            <.input
+              field={@form[:shipping_address]}
+              type="text"
+              label="Adresse (numéro et rue)"
+              autocomplete="street-address"
+            />
+            <.input
+              field={@form[:shipping_address_complement]}
+              type="text"
+              label="Complément d'adresse (optionnel)"
+              placeholder="Bâtiment, appartement, chez..."
+              autocomplete="address-line2"
+            />
+            <div class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 [&>*]:min-w-0">
+              <.input
+                field={@form[:shipping_postal_code]}
+                type="text"
+                label="Code postal"
+                autocomplete="postal-code"
+              />
+              <.input
+                field={@form[:shipping_city]}
+                type="text"
+                label="Ville"
+                autocomplete="address-level2"
+              />
+            </div>
+            <.input
+              field={@form[:shipping_country]}
+              type="text"
+              label="Pays"
+              autocomplete="country-name"
+            />
+          </div>
+
           <div class="grid grid-cols-2 gap-2 [&>*]:min-w-0">
             <.input
               field={@form[:first_name]}
@@ -441,11 +576,19 @@ defmodule StickerShopWeb.Shop.CartComponents do
             field={@form[:payment_method]}
             type="select"
             label="Moyen de paiement souhaité"
-            options={[
-              {"Cash (espèces à la remise)", "cash"},
-              {"Wero (paiement mobile)", "wero"},
-              {"Virement bancaire (m'envoyer le RIB)", "rib"}
-            ]}
+            options={
+              if(@delivery_method == "postal",
+                do: [
+                  {"Wero (paiement mobile)", "wero"},
+                  {"Virement bancaire (m'envoyer le RIB)", "rib"}
+                ],
+                else: [
+                  {"Cash (espèces à la remise)", "cash"},
+                  {"Wero (paiement mobile)", "wero"},
+                  {"Virement bancaire (m'envoyer le RIB)", "rib"}
+                ]
+              )
+            }
           />
 
           <.input

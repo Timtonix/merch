@@ -45,6 +45,21 @@ sheet_cost_cents =
 
 config :sticker_shop, :sheet_cost_cents, sheet_cost_cents
 
+shipping_stickers_cents =
+  case Integer.parse(String.trim(System.get_env("SHIPPING_STICKERS_CENTS") || "152")) do
+    {val, ""} when val >= 0 -> val
+    _ -> 152
+  end
+
+shipping_merch_cents =
+  case Integer.parse(String.trim(System.get_env("SHIPPING_MERCH_CENTS") || "310")) do
+    {val, ""} when val >= 0 -> val
+    _ -> 310
+  end
+
+config :sticker_shop, :shipping_stickers_cents, shipping_stickers_cents
+config :sticker_shop, :shipping_merch_cents, shipping_merch_cents
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :sticker_shop, StickerShopWeb.Endpoint,

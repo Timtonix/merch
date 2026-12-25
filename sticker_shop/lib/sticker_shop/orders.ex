@@ -33,6 +33,38 @@ defmodule StickerShop.Orders do
 
   def has_preorder?(_), do: false
 
+  def shipping_stickers_cents do
+    Application.get_env(:sticker_shop, :shipping_stickers_cents, 152)
+  end
+
+  def shipping_merch_cents do
+    Application.get_env(:sticker_shop, :shipping_merch_cents, 310)
+  end
+
+  def shipping_rates do
+    %{
+      stickers_cents: shipping_stickers_cents(),
+      merch_cents: shipping_merch_cents()
+    }
+  end
+
+  @doc """
+  Estimates postal shipping cost based on delivery method and items content.
+  Returns `0` for pickup orders or empty carts.
+  """
+  def estimate_shipping_cents("postal", items) when is_list(items) and items != [] do
+    has_merch? =
+      Enum.any?(items, fn
+        %OrderItem{} = item -> OrderItem.merch_item?(item)
+        %{sticker: %Sticker{} = sticker} -> Sticker.merch_item?(sticker)
+        _ -> false
+      end)
+
+    if has_merch?, do: shipping_merch_cents(), else: shipping_stickers_cents()
+  end
+
+  def estimate_shipping_cents(_, _), do: 0
+
   def order_content_type(%Order{} = order) do
     case {has_stickers?(order), has_merch?(order)} do
       {true, true} -> :mixed
@@ -76,6 +108,9 @@ defmodule StickerShop.Orders do
 
         from q in query, where: q.id in subquery(preorder_ids)
 
+      {:type, :postal}, query ->
+        from q in query, where: q.delivery_method == "postal"
+
       {:search, raw_query}, query when is_binary(raw_query) ->
         apply_order_search(query, raw_query)
 
@@ -111,13 +146,21 @@ defmodule StickerShop.Orders do
           from q in query,
             where:
               q.id == ^order_id or ilike(q.customer_name, ^like) or
-                ilike(q.customer_email, ^like) or ilike(coalesce(q.notes, ""), ^like)
+                ilike(q.customer_email, ^like) or ilike(coalesce(q.notes, ""), ^like) or
+                ilike(coalesce(q.shipping_city, ""), ^like) or
+                ilike(coalesce(q.shipping_postal_code, ""), ^like) or
+                ilike(coalesce(q.shipping_address, ""), ^like) or
+                ilike(coalesce(q.tracking_number, ""), ^like)
 
         _ ->
           from q in query,
             where:
               ilike(q.customer_name, ^like) or ilike(q.customer_email, ^like) or
-                ilike(coalesce(q.notes, ""), ^like)
+                ilike(coalesce(q.notes, ""), ^like) or
+                ilike(coalesce(q.shipping_city, ""), ^like) or
+                ilike(coalesce(q.shipping_postal_code, ""), ^like) or
+                ilike(coalesce(q.shipping_address, ""), ^like) or
+                ilike(coalesce(q.tracking_number, ""), ^like)
       end
     end
   end
@@ -258,12 +301,26 @@ defmodule StickerShop.Orders do
           raw_promo_code
         )
 
+      raw_delivery = Map.get(attrs, :delivery_method) || Map.get(attrs, "delivery_method")
+
+      delivery_method =
+        case raw_delivery do
+          m when is_binary(m) ->
+            if String.trim(String.downcase(m)) == "postal", do: "postal", else: "pickup"
+
+          _ ->
+            "pickup"
+        end
+
+      shipping_cents = estimate_shipping_cents(delivery_method, validated_items)
+
       %Order{}
       |> Order.changeset(attrs)
       |> Ecto.Changeset.put_change(:status, :pending)
       |> Ecto.Changeset.put_change(:subtotal_cents, eval.subtotal_cents)
       |> Ecto.Changeset.put_change(:discount_cents, eval.discount_cents)
-      |> Ecto.Changeset.put_change(:total_cents, eval.total_cents)
+      |> Ecto.Changeset.put_change(:shipping_cents, shipping_cents)
+      |> Ecto.Changeset.put_change(:total_cents, eval.total_cents + shipping_cents)
       |> Ecto.Changeset.put_change(:promo_code, eval.promo_label)
     end)
     |> Multi.insert_all(:order_items, OrderItem, fn %{
@@ -314,7 +371,9 @@ defmodule StickerShop.Orders do
     end
   end
 
-  def update_order_status(%Order{id: order_id}, status) do
+  def update_order_status(order, status, opts \\ [])
+
+  def update_order_status(%Order{id: order_id}, status, opts) do
     result =
       Repo.transaction(fn ->
         locked_order =
@@ -322,7 +381,15 @@ defmodule StickerShop.Orders do
           |> Repo.preload(order_items: [:sticker, :variant])
 
         previous_status = locked_order.status
-        changeset = Order.changeset(locked_order, %{status: status})
+
+        update_attrs =
+          if Keyword.has_key?(opts, :tracking_number) and Order.postal?(locked_order) do
+            %{status: status, tracking_number: Keyword.get(opts, :tracking_number)}
+          else
+            %{status: status}
+          end
+
+        changeset = Order.changeset(locked_order, update_attrs)
 
         changeset =
           if status == :printed and previous_status != :printed and
@@ -386,6 +453,10 @@ defmodule StickerShop.Orders do
           OrderNotifier.deliver_order_printed(updated)
         end
 
+        if status == :fulfilled and previous_status != :fulfilled and Order.postal?(updated) do
+          OrderNotifier.deliver_order_shipped(updated)
+        end
+
         {:ok, updated}
 
       {:error, reason} ->
@@ -404,6 +475,33 @@ defmodule StickerShop.Orders do
     case order
          |> Order.payment_changeset(attrs)
          |> Repo.update() do
+      {:ok, updated} ->
+        {:ok, Repo.preload(updated, order_items: [:sticker, :variant])}
+
+      error ->
+        error
+    end
+  end
+
+  def update_order_shipping(%Order{} = order, attrs) do
+    changeset = Order.shipping_changeset(order, attrs)
+
+    changeset =
+      if changeset.valid? do
+        items_net =
+          if is_integer(order.subtotal_cents) and order.subtotal_cents > 0 do
+            max(order.subtotal_cents - (order.discount_cents || 0), 0)
+          else
+            max((order.total_cents || 0) - (order.shipping_cents || 0), 0)
+          end
+
+        new_shipping = Ecto.Changeset.get_field(changeset, :shipping_cents) || 0
+        Ecto.Changeset.put_change(changeset, :total_cents, items_net + new_shipping)
+      else
+        changeset
+      end
+
+    case Repo.update(changeset) do
       {:ok, updated} ->
         {:ok, Repo.preload(updated, order_items: [:sticker, :variant])}
 
@@ -503,7 +601,12 @@ defmodule StickerShop.Orders do
         acc + order_merch
       end)
 
-    total_cost_cents = pending_cost_cents + printed_cost_cents + merch_cost_cents
+    shipping_cost_cents =
+      non_cancelled
+      |> Enum.reduce(0, &((&1.shipping_cents || 0) + &2))
+
+    total_cost_cents =
+      pending_cost_cents + printed_cost_cents + merch_cost_cents + shipping_cost_cents
 
     revenue_cents = Enum.reduce(non_cancelled, 0, &(&1.total_cents + &2))
 
@@ -525,6 +628,7 @@ defmodule StickerShop.Orders do
       printed_pages: printed_pages,
       printed_cost_cents: printed_cost_cents,
       merch_cost_cents: merch_cost_cents,
+      shipping_cost_cents: shipping_cost_cents,
       total_pages: total_pages,
       total_cost_cents: total_cost_cents,
       revenue_cents: revenue_cents,
@@ -575,7 +679,9 @@ defmodule StickerShop.Orders do
           end
         end)
 
-      round(sticker_area_mm2 / @usable_a4_area_mm2 * unit_cost_cents) + merch_cost
+      round(sticker_area_mm2 / @usable_a4_area_mm2 * unit_cost_cents) +
+        merch_cost +
+        (order.shipping_cents || 0)
     end
   end
 
@@ -1053,7 +1159,25 @@ defmodule StickerShop.Orders do
       )
       |> to_int()
 
-    total_cost_cents = pending_cost_cents + printed_cost_cents + merch_cost_cents
+    postal_orders_count =
+      Repo.one(
+        from o in Order,
+          where: o.delivery_method == "postal",
+          select: count(o.id)
+      )
+      |> to_int()
+
+    shipping_cost_cents =
+      Repo.one(
+        from o in Order,
+          where: o.status != :cancelled,
+          select: coalesce(sum(o.shipping_cents), 0)
+      )
+      |> to_int()
+
+    total_cost_cents =
+      pending_cost_cents + printed_cost_cents + merch_cost_cents + shipping_cost_cents
+
     net_profit_cents = revenue_cents - total_cost_cents
     cash_balance_cents = paid_cents - total_cost_cents
 
@@ -1067,6 +1191,7 @@ defmodule StickerShop.Orders do
       printed_pages: printed_pages,
       printed_cost_cents: printed_cost_cents,
       merch_cost_cents: merch_cost_cents,
+      shipping_cost_cents: shipping_cost_cents,
       total_pages: total_pages,
       total_cost_cents: total_cost_cents,
       revenue_cents: revenue_cents,
@@ -1088,6 +1213,7 @@ defmodule StickerShop.Orders do
       pending_merch_orders_count: pending_merch_orders_count,
       pending_sticker_orders_count: pending_sticker_orders_count,
       preorder_orders_count: preorder_orders_count,
+      postal_orders_count: postal_orders_count,
       pending_stickers_count: pending_stickers_count,
       estimated_pages: pending_pages,
       payment_summary: payment_summary,

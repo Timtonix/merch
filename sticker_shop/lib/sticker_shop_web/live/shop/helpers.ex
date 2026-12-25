@@ -16,6 +16,12 @@ defmodule StickerShopWeb.Shop.Helpers do
     last_name: :string,
     email: :string,
     payment_method: :string,
+    delivery_method: :string,
+    shipping_address: :string,
+    shipping_address_complement: :string,
+    shipping_postal_code: :string,
+    shipping_city: :string,
+    shipping_country: :string,
     notes: :string
   }
 
@@ -341,18 +347,59 @@ defmodule StickerShopWeb.Shop.Helpers do
   end
 
   def checkout_changeset(attrs) do
-    {%{}, @checkout_types}
-    |> Ecto.Changeset.cast(attrs, Map.keys(@checkout_types))
-    |> Ecto.Changeset.validate_required([:first_name, :last_name, :email],
-      message: "Ce champ est requis."
-    )
-    |> Ecto.Changeset.validate_length(:first_name, min: 1, max: 60)
-    |> Ecto.Changeset.validate_length(:last_name, min: 1, max: 60)
-    |> Ecto.Changeset.validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "Email invalide.")
-    |> Ecto.Changeset.validate_inclusion(:payment_method, ["cash", "wero", "rib"],
-      message: "Choisis un moyen de paiement."
-    )
-    |> Ecto.Changeset.validate_length(:notes, max: 900)
+    defaults = %{
+      delivery_method: "pickup",
+      shipping_country: "France",
+      payment_method: "cash"
+    }
+
+    changeset =
+      {defaults, @checkout_types}
+      |> Ecto.Changeset.cast(attrs, Map.keys(@checkout_types))
+      |> normalize_checkout_delivery_method()
+      |> Ecto.Changeset.validate_required([:first_name, :last_name, :email],
+        message: "Ce champ est requis."
+      )
+      |> Ecto.Changeset.validate_length(:first_name, min: 1, max: 60)
+      |> Ecto.Changeset.validate_length(:last_name, min: 1, max: 60)
+      |> Ecto.Changeset.validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "Email invalide.")
+      |> Ecto.Changeset.validate_inclusion(:delivery_method, ["pickup", "postal"],
+        message: "Choisis un mode de livraison."
+      )
+      |> Ecto.Changeset.validate_length(:notes, max: 900)
+
+    if Ecto.Changeset.get_field(changeset, :delivery_method) == "postal" do
+      changeset
+      |> Ecto.Changeset.validate_inclusion(:payment_method, ["wero", "rib"],
+        message: "Choisis Wero ou Virement (RIB) pour un envoi postal."
+      )
+      |> Ecto.Changeset.validate_required(
+        [:shipping_address, :shipping_postal_code, :shipping_city, :shipping_country],
+        message: "Ce champ est requis."
+      )
+      |> Ecto.Changeset.validate_length(:shipping_address, min: 2, max: 200)
+      |> Ecto.Changeset.validate_length(:shipping_address_complement, max: 200)
+      |> Ecto.Changeset.validate_length(:shipping_postal_code, min: 2, max: 20)
+      |> Ecto.Changeset.validate_length(:shipping_city, min: 1, max: 120)
+      |> Ecto.Changeset.validate_length(:shipping_country, min: 2, max: 80)
+    else
+      Ecto.Changeset.validate_inclusion(changeset, :payment_method, ["cash", "wero", "rib"],
+        message: "Choisis un moyen de paiement."
+      )
+    end
+  end
+
+  defp normalize_checkout_delivery_method(changeset) do
+    case Ecto.Changeset.get_field(changeset, :delivery_method) do
+      method when is_binary(method) ->
+        normalized =
+          if String.trim(String.downcase(method)) == "postal", do: "postal", else: "pickup"
+
+        Ecto.Changeset.put_change(changeset, :delivery_method, normalized)
+
+      _ ->
+        Ecto.Changeset.put_change(changeset, :delivery_method, "pickup")
+    end
   end
 
   def build_order_notes(checkout) do

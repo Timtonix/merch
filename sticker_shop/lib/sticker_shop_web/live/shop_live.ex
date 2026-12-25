@@ -6,6 +6,7 @@ defmodule StickerShopWeb.ShopLive do
   alias StickerShop.Catalog
   alias StickerShop.Catalog.{Category, Formats, Sticker}
   alias StickerShop.CustomStickers
+  alias StickerShop.Orders
   alias StickerShop.Orders.OrderNotifier
   alias StickerShop.Promotions
   alias StickerShop.RateLimiter
@@ -92,6 +93,8 @@ defmodule StickerShopWeb.ShopLive do
       |> assign(:promo_code_input, "")
       |> assign(:applied_promo_code, nil)
       |> assign(:promo_feedback, nil)
+      |> assign(:delivery_method, "pickup")
+      |> assign(:shipping_rates, Orders.shipping_rates())
       |> CartManager.assign_cart([])
       |> assign(:placed_order, nil)
       |> assign(:payment_info, OrderNotifier.config_info())
@@ -592,14 +595,76 @@ defmodule StickerShopWeb.ShopLive do
     {:noreply, CartManager.remove_promo_code(socket)}
   end
 
+  def handle_event("set_delivery_method", %{"method" => method}, socket)
+      when method in ["pickup", "postal"] do
+    existing = socket.assigns.form.params || %{}
+
+    updated_params =
+      existing
+      |> Map.put("delivery_method", method)
+      |> maybe_default_country()
+      |> maybe_adjust_payment_for_delivery(method)
+
+    raw_lines =
+      cart_lines(
+        socket.assigns.stickers_by_id,
+        socket.assigns.quantities,
+        Map.get(socket.assigns, :custom_prices, %{})
+      )
+
+    form =
+      updated_params
+      |> checkout_changeset()
+      |> to_form(as: :checkout)
+
+    {:noreply,
+     socket
+     |> assign(:delivery_method, method)
+     |> assign(:form, form)
+     |> CartManager.assign_cart(raw_lines)}
+  end
+
   def handle_event("validate", %{"checkout" => params}, socket) do
+    prev_method = socket.assigns.delivery_method
+
+    next_method =
+      case Map.get(params, "delivery_method") do
+        "postal" -> "postal"
+        "pickup" -> "pickup"
+        _ -> prev_method
+      end
+
+    params =
+      params
+      |> Map.put("delivery_method", next_method)
+      |> maybe_adjust_payment_for_delivery(next_method)
+
     form =
       params
       |> checkout_changeset()
       |> Map.put(:action, :validate)
       |> to_form(as: :checkout)
 
-    {:noreply, assign(socket, :form, form)}
+    socket =
+      socket
+      |> assign(:delivery_method, next_method)
+      |> assign(:form, form)
+
+    socket =
+      if next_method != prev_method do
+        raw_lines =
+          cart_lines(
+            socket.assigns.stickers_by_id,
+            socket.assigns.quantities,
+            Map.get(socket.assigns, :custom_prices, %{})
+          )
+
+        CartManager.assign_cart(socket, raw_lines)
+      else
+        socket
+      end
+
+    {:noreply, socket}
   end
 
   def handle_event("place_order", %{"checkout" => params}, socket) do
@@ -648,6 +713,12 @@ defmodule StickerShopWeb.ShopLive do
       socket.assigns.my_custom_stickers
       |> Enum.filter(& &1.sticker)
       |> Map.new(&{&1.sticker.id, &1.sticker})
+
+    custom_map =
+      case socket.assigns.active_custom_sticker do
+        %{sticker: %{id: id} = sticker} -> Map.put(custom_map, id, sticker)
+        _ -> custom_map
+      end
 
     stickers_by_id = Map.merge(custom_map, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
 
@@ -1053,4 +1124,23 @@ defmodule StickerShopWeb.ShopLive do
       "unknown"
     end
   end
+
+  defp maybe_default_country(params) do
+    case Map.get(params, "shipping_country") do
+      c when is_binary(c) ->
+        if String.trim(c) == "", do: Map.put(params, "shipping_country", "France"), else: params
+
+      _ ->
+        Map.put(params, "shipping_country", "France")
+    end
+  end
+
+  defp maybe_adjust_payment_for_delivery(params, "postal") do
+    case Map.get(params, "payment_method") do
+      m when m in [nil, "", "cash"] -> Map.put(params, "payment_method", "wero")
+      _ -> params
+    end
+  end
+
+  defp maybe_adjust_payment_for_delivery(params, _pickup), do: params
 end
