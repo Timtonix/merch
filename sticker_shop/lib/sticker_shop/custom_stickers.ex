@@ -76,7 +76,8 @@ defmodule StickerShop.CustomStickers do
   def create_custom_sticker(params) when is_map(params) do
     image_data_url = Map.get(params, :image_data_url) || Map.get(params, "image_data_url")
 
-    with {:ok, mime, ext, source_binary} <- decode_image_data_url(image_data_url) do
+    with {:ok, mime, ext, source_binary} <- decode_image_data_url(image_data_url),
+         {:ok, svg_mime, svg_binary_src} <- ensure_svg_compatible_image(mime, source_binary) do
       dirs = ImageOptimizer.storage_dirs()
       primary_dir = hd(dirs)
       timestamp = System.system_time(:millisecond)
@@ -93,8 +94,8 @@ defmodule StickerShop.CustomStickers do
       source_web_path = "/uploads/stickers/#{src_filename}"
       rendered_web_path = "/uploads/stickers/#{png_filename}"
 
-      canonical_uri = "data:#{mime};base64,#{Base.encode64(source_binary)}"
-      dims = SvgBuilder.extract_dimensions(source_binary)
+      canonical_uri = "data:#{svg_mime};base64,#{Base.encode64(svg_binary_src)}"
+      dims = SvgBuilder.extract_dimensions(svg_binary_src)
 
       svg_binary =
         SvgBuilder.build(params, canonical_uri,
@@ -136,6 +137,19 @@ defmodule StickerShop.CustomStickers do
   end
 
   def create_custom_sticker(_), do: {:error, "Paramètres invalides."}
+
+  defp ensure_svg_compatible_image("image/webp", bin) do
+    with {:ok, img} <- Image.from_binary(bin),
+         {:ok, png} <- Image.write(img, :memory, suffix: ".png", compression: 6) do
+      {:ok, "image/png", png}
+    else
+      {:error, reason} ->
+        Logger.warning("[CustomStickers] WebP->PNG conversion failed: #{inspect(reason)}")
+        {:error, "Impossible de convertir l'image WebP pour le rendu HD."}
+    end
+  end
+
+  defp ensure_svg_compatible_image(mime, bin), do: {:ok, mime, bin}
 
   @doc """
   Lists active (non-expired) custom stickers belonging to the given visitor
@@ -255,9 +269,14 @@ defmodule StickerShop.CustomStickers do
             acc
 
           has_any_orders?(cs.sticker_id) ->
-            cleanup_files(cs.source_image_path, cs.rendered_image_path)
-            _ = Repo.delete(cs)
-            %{acc | expired_ordered: acc.expired_ordered + 1}
+            case Catalog.delete_sticker(cs.sticker) do
+              {:ok, _deleted} ->
+                cleanup_files(cs.source_image_path, cs.rendered_image_path)
+                %{acc | expired_ordered: acc.expired_ordered + 1}
+
+              {:error, _reason} ->
+                acc
+            end
 
           true ->
             cleanup_files(cs.source_image_path, cs.rendered_image_path)
@@ -374,6 +393,14 @@ defmodule StickerShop.CustomStickers do
         {:error, reason} -> Repo.rollback(reason)
       end
     end)
+    |> case do
+      {:ok, _updated_cs} = ok ->
+        Catalog.broadcast_catalog_updated()
+        ok
+
+      error ->
+        error
+    end
   end
 
   def approve_publication(_, _), do: {:error, :invalid_id}
@@ -432,6 +459,12 @@ defmodule StickerShop.CustomStickers do
       zoom: fetch_param(params, :zoom) || 1.0,
       offset_x: fetch_param(params, :offset_x) || 0.0,
       offset_y: fetch_param(params, :offset_y) || 0.0,
+      fit_mode:
+        fetch_param(params, :fit_mode) ||
+          if(fetch_param(params, :bg_removed) in [true, "true", 1, "1"],
+            do: "contain",
+            else: "cover"
+          ),
       bg_removed: fetch_param(params, :bg_removed) || false,
       bw_filter: fetch_param(params, :bw_filter) || false,
       drop_shadow_enabled: fetch_param(params, :drop_shadow_enabled) || false,

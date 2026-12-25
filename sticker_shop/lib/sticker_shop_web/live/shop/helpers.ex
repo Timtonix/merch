@@ -227,42 +227,49 @@ defmodule StickerShopWeb.Shop.Helpers do
   def cart_lines(stickers_by_id, quantities, custom_prices \\ %{}) do
     quantities
     |> Enum.filter(fn {_key, qty} -> qty > 0 end)
-    |> Enum.map(fn {{id, format_id}, qty} ->
-      sticker = Map.fetch!(stickers_by_id, id)
-      format = Formats.get_for_sticker(sticker, format_id)
+    |> Enum.flat_map(fn {{id, format_id}, qty} ->
+      case Map.fetch(stickers_by_id, id) do
+        :error ->
+          []
 
-      variant =
-        case ProductVariant.parse_format_key(to_string(format_id)) do
-          {:ok, vid} -> Enum.find(Sticker.loaded_variants(sticker), &(&1.id == vid))
-          _ -> nil
-        end
+        {:ok, sticker} ->
+          format = Formats.get_for_sticker(sticker, format_id)
 
-      unit_price =
-        if Map.get(sticker, :pay_what_you_want, false) do
-          min_c = Sticker.effective_min_price_cents(sticker)
+          variant =
+            case ProductVariant.parse_format_key(to_string(format_id)) do
+              {:ok, vid} -> Enum.find(Sticker.loaded_variants(sticker), &(&1.id == vid))
+              _ -> nil
+            end
 
-          chosen =
-            Map.get(custom_prices, {id, format_id}) ||
-              Map.get(custom_prices, id) ||
-              sticker.unit_price_cents
+          unit_price =
+            if Map.get(sticker, :pay_what_you_want, false) do
+              min_c = Sticker.effective_min_price_cents(sticker)
 
-          max(chosen, min_c)
-        else
-          Formats.price_for_sticker(sticker, format.id)
-        end
+              chosen =
+                Map.get(custom_prices, {id, format_id}) ||
+                  Map.get(custom_prices, id) ||
+                  sticker.unit_price_cents
 
-      %{
-        sticker: sticker,
-        variant: variant,
-        variant_id: variant && variant.id,
-        variant_label: variant && variant.label,
-        image_path: (variant && variant.image_path) || sticker.image_path,
-        format: format,
-        format_id: format_id,
-        quantity: qty,
-        unit_price_cents: unit_price,
-        line_total_cents: qty * unit_price
-      }
+              max(chosen, min_c)
+            else
+              Formats.price_for_sticker(sticker, format.id)
+            end
+
+          [
+            %{
+              sticker: sticker,
+              variant: variant,
+              variant_id: variant && variant.id,
+              variant_label: variant && variant.label,
+              image_path: (variant && variant.image_path) || sticker.image_path,
+              format: format,
+              format_id: format_id,
+              quantity: qty,
+              unit_price_cents: unit_price,
+              line_total_cents: qty * unit_price
+            }
+          ]
+      end
     end)
     |> Enum.sort_by(fn line -> {line.sticker.id, line.format_id} end)
   end

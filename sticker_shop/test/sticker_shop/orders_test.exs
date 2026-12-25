@@ -747,5 +747,72 @@ defmodule StickerShop.OrdersTest do
       {:ok, _} = Catalog.delete_sticker(lino2)
       assert {:error, :sticker_deleted} = Orders.update_order_status(cancelled, :pending)
     end
+
+    test "merges duplicate lines, prevents double restock, excludes merch from print stats, and shows real dimensions in emails" do
+      {:ok, single} =
+        Catalog.create_sticker(%{
+          name: "Bandeau Fixe",
+          unit_price_cents: 25,
+          image_path: "/images/insantifa.png",
+          width_mm: 120,
+          height_mm: 30,
+          single_size_only: true
+        })
+
+      {:ok, merch} =
+        Catalog.create_sticker(%{
+          name: "Tote Limited",
+          product_type: "merch",
+          unit_price_cents: 1500,
+          stock_quantity: 2,
+          image_path: "/images/hero_logo.png"
+        })
+
+      # 1. Duplicate lines normalizing to same {sticker_id, format} merge cleanly
+      {:ok, order} =
+        Orders.create_order(
+          %{customer_name: "Ana", customer_email: "ana@example.com"},
+          [
+            %{sticker_id: single.id, quantity: 2, format: "standard_6x6"},
+            %{sticker_id: single.id, quantity: 3, format: "large_14x14"},
+            %{sticker_id: merch.id, quantity: 1}
+          ]
+        )
+
+      assert order.total_cents == 5 * 25 + 1500
+      single_item = Enum.find(order.order_items, &(&1.sticker_id == single.id))
+      assert single_item.quantity == 5
+      assert single_item.width_mm == 120
+      assert single_item.height_mm == 30
+
+      # Confirmation email shows actual 12×3 cm dimensions, not 6×6 cm
+      assert_email_sent(fn email ->
+        assert email.html_body =~ "12×3 cm"
+        assert not (email.html_body =~ "6×6 cm")
+      end)
+
+      # 2. dashboard_stats excludes merch from pending_stickers_count
+      stats = Orders.dashboard_stats()
+      assert stats.pending_stickers_count == 5
+
+      # 3. Stale double cancel does NOT double-restock
+      stale_order = Orders.get_order!(order.id)
+      {:ok, _} = Orders.update_order_status(order, :cancelled)
+      assert Catalog.get_sticker!(merch.id).stock_quantity == 2
+      {:ok, _} = Orders.update_order_status(stale_order, :cancelled)
+      assert Catalog.get_sticker!(merch.id).stock_quantity == 2
+
+      # 4. mark_orders_as_printed ignores cancelled and fulfilled orders
+      {:ok, fulfilled_order} =
+        Orders.create_order(
+          %{customer_name: "Leo", customer_email: "leo@example.com"},
+          [%{sticker_id: single.id, quantity: 1}]
+        )
+
+      {:ok, _} = Orders.update_order_status(fulfilled_order, :fulfilled)
+      assert {0, nil} = Orders.mark_orders_as_printed([order.id, fulfilled_order.id])
+      assert Orders.get_order!(order.id).status == :cancelled
+      assert Orders.get_order!(fulfilled_order.id).status == :fulfilled
+    end
   end
 end

@@ -12,6 +12,7 @@ defmodule StickerShopWeb.Admin.StickerModalComponent do
   attr :categories, :any, required: true
   attr :edit_sticker_form, :any, required: true
   attr :filtered_admin_stickers, :any, required: true
+  attr :image_preview_open, :boolean, default: false
   attr :uploads, :any, required: true
 
   def sticker_modal(assigns) do
@@ -32,7 +33,7 @@ defmodule StickerShopWeb.Admin.StickerModalComponent do
         id="admin-sticker-modal"
         role="dialog"
         aria-modal="true"
-        phx-window-keydown="close_admin_sticker_modal"
+        phx-window-keydown={if !@image_preview_open, do: "close_admin_sticker_modal"}
         phx-key="escape"
         class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-lg sm:rounded-3xl sm:p-6"
       >

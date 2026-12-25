@@ -137,4 +137,37 @@ defmodule StickerShopWeb.Admin.PrintSheetControllerTest do
     assert Orders.get_order!(order1.id).status == :printed
     assert Orders.get_order!(order2.id).status == :printed
   end
+
+  test "POST /admin/print-sheet/mark-printed without order_ids redirects cleanly", %{conn: conn} do
+    conn =
+      conn
+      |> admin_conn()
+      |> post(~p"/admin/print-sheet/mark-printed", %{})
+
+    assert redirected_to(conn) == ~p"/admin"
+  end
+
+  test "GET /admin/print-sheet excludes pending merch-only orders", %{conn: conn} do
+    {:ok, tote} =
+      Catalog.create_sticker(%{
+        name: "Tote Exclude Test",
+        product_type: "merch",
+        unit_price_cents: 1500,
+        image_path: "/images/hero_logo.png"
+      })
+
+    {:ok, merch_order} =
+      Orders.create_order(
+        %{customer_name: "Merch Only", customer_email: "merchonly@example.com"},
+        [%{sticker_id: tote.id, quantity: 1}]
+      )
+
+    conn =
+      conn
+      |> admin_conn()
+      |> get(~p"/admin/print-sheet")
+
+    html = response(conn, 200)
+    refute html =~ ~s(name="order_ids[]" value="#{merch_order.id}")
+  end
 end

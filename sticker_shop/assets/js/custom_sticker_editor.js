@@ -146,6 +146,7 @@ export const CustomStickerEditor = {
         offsetY: s.offsetY,
         fitMode: s.fitMode,
         originalDataUrl: s.originalDataUrl,
+        rawCutoutDataUrl: s.rawCutoutDataUrl,
         cutoutDataUrl: s.cutoutDataUrl,
         format: s.format,
         customSizeMm: s.customSizeMm,
@@ -197,6 +198,7 @@ export const CustomStickerEditor = {
           ? "contain"
           : "cover",
       originalDataUrl: typeof draft.originalDataUrl === "string" ? draft.originalDataUrl : null,
+      rawCutoutDataUrl: typeof draft.rawCutoutDataUrl === "string" ? draft.rawCutoutDataUrl : null,
       cutoutDataUrl: typeof draft.cutoutDataUrl === "string" ? draft.cutoutDataUrl : null,
       format: typeof draft.format === "string" ? draft.format : "standard_6x6",
       customSizeMm: clamp(parseInt(draft.customSizeMm, 10) || 80, 20, 190),
@@ -310,7 +312,11 @@ export const CustomStickerEditor = {
         this.state.rawCutoutDataUrl,
         this.state.cutoutCleanup
       );
+      const cutoutDims = await measureDataUrl(this.state.cutoutDataUrl);
+      this.state.cutoutWidth = cutoutDims.width;
+      this.state.cutoutHeight = cutoutDims.height;
       this.renderSvg();
+      this.scheduleSaveDraft();
     } catch (_err) {
       // Keep previous cutout on cleanup failure
     }
@@ -340,10 +346,10 @@ export const CustomStickerEditor = {
       const aiDataUrl = await scaleDataUrlForAi(this.state.originalDataUrl, 1024);
       const inputBlob = dataUrlToBlob(aiDataUrl);
 
-      const runRemoval = () =>
+      const runRemoval = (attempt = 0) =>
         removeBackground(inputBlob, {
           model: "isnet_quint8",
-          fetchArgs: { cache: "force-cache" },
+          fetchArgs: { cache: attempt === 0 ? "force-cache" : "no-store" },
           output: { format: "image/png" },
           progress: (key, current, total) => {
             if (total > 0 && this.bgProgressBar && this.bgProgressText) {
@@ -363,14 +369,14 @@ export const CustomStickerEditor = {
 
       let outBlob;
       try {
-        outBlob = await runRemoval();
+        outBlob = await runRemoval(0);
       } catch (firstErr) {
         if (navigator.onLine) {
           if (this.bgProgressText) {
             this.bgProgressText.textContent = "Nouvelle tentative réseau...";
           }
           await new Promise((r) => setTimeout(r, 1500));
-          outBlob = await runRemoval();
+          outBlob = await runRemoval(1);
         } else {
           throw firstErr;
         }
@@ -388,7 +394,8 @@ export const CustomStickerEditor = {
       this.state.offsetX = 0;
       this.state.offsetY = 0;
       this.scheduleSaveDraft();
-    } catch (_err) {
+    } catch (err) {
+      console.error("[CustomStickerEditor] Background removal failed:", err);
       this.showError(
         navigator.onLine
           ? "Le détourage automatique a échoué sur cette image. Réessaie ou utilise l'image complète."
@@ -609,6 +616,7 @@ export const CustomStickerEditor = {
       this.state.bwFilter = !this.state.bwFilter;
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.cutoutCleanupInput, "input", (e) => {
@@ -621,6 +629,7 @@ export const CustomStickerEditor = {
       this.state.dropShadowEnabled = !this.state.dropShadowEnabled;
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     const onDropShadowColor = (e) => {
@@ -637,6 +646,7 @@ export const CustomStickerEditor = {
         this.state.dropShadowColor = btn.dataset.dropSwatch;
         this.syncUi();
         this.renderSvg();
+        this.scheduleSaveDraft();
       });
     });
 
@@ -645,6 +655,7 @@ export const CustomStickerEditor = {
         this.state.dropDir = btn.dataset.dropDir;
         this.syncUi();
         this.renderSvg();
+        this.scheduleSaveDraft();
       });
     });
 
@@ -652,24 +663,28 @@ export const CustomStickerEditor = {
       this.state.dropDistance = clamp(parseInt(e.target.value, 10) || 22, 6, 36);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.zoomRange, "input", (e) => {
       this.state.zoom = clamp(parseFloat(e.target.value) || 1.0, 0.4, 4.0);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.el.querySelector("#custom-zoom-dec"), "click", () => {
       this.state.zoom = clamp(this.state.zoom - 0.15, 0.4, 4.0);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.el.querySelector("#custom-zoom-inc"), "click", () => {
       this.state.zoom = clamp(this.state.zoom + 0.15, 0.4, 4.0);
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     on(this.el.querySelector("#custom-reset-pos-btn"), "click", () => {
@@ -678,6 +693,7 @@ export const CustomStickerEditor = {
       this.state.offsetY = 0;
       this.syncUi();
       this.renderSvg();
+      this.scheduleSaveDraft();
     });
 
     this.el.querySelectorAll("button[data-fit-mode]").forEach((btn) => {
@@ -745,6 +761,7 @@ export const CustomStickerEditor = {
       on(btn, "click", () => {
         this.state.format = btn.dataset.customFormat;
         this.syncUi();
+        this.scheduleSaveDraft();
       });
     });
 
@@ -752,16 +769,19 @@ export const CustomStickerEditor = {
       this.state.customSizeMm = clamp(parseInt(e.target.value, 10) || 80, 20, 190);
       this.state.format = "custom";
       this.syncUi();
+      this.scheduleSaveDraft();
     });
 
     on(this.el.querySelector("#custom-qty-dec"), "click", () => {
       this.state.quantity = clamp(this.state.quantity - 1, 1, 99);
       this.syncUi();
+      this.scheduleSaveDraft();
     });
 
     on(this.el.querySelector("#custom-qty-inc"), "click", () => {
       this.state.quantity = clamp(this.state.quantity + 1, 1, 99);
       this.syncUi();
+      this.scheduleSaveDraft();
     });
 
     on(this.addToCartBtn, "click", () => this.submitCustomSticker());
@@ -809,9 +829,12 @@ export const CustomStickerEditor = {
     });
 
     const releasePointer = (e) => {
-      this.pointers.delete(e.pointerId);
+      const hadPointer = this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) {
         this.prevPinchDist = null;
+      }
+      if (hadPointer && this.state.originalDataUrl) {
+        this.scheduleSaveDraft();
       }
     };
     on(this.stage, "pointerup", releasePointer);
@@ -827,6 +850,7 @@ export const CustomStickerEditor = {
         this.state.zoom = clamp(this.state.zoom * factor, 0.4, 4.0);
         this.syncUi();
         this.renderSvg();
+        this.scheduleSaveDraft();
       },
       { passive: false }
     );

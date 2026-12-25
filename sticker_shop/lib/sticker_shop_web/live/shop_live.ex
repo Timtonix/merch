@@ -119,18 +119,21 @@ defmodule StickerShopWeb.ShopLive do
       :landing ->
         {:noreply,
          socket
+         |> reset_modal_state()
          |> assign(:page_title, "Stickers, Linos & Merch")
          |> clear_og_tags()}
 
       :gallery ->
         {:noreply,
          socket
+         |> reset_modal_state()
          |> assign(:page_title, "Galerie & Merch")
          |> clear_og_tags()}
 
       :customizer ->
         {:noreply,
          socket
+         |> reset_modal_state()
          |> assign(:page_title, "Créer mon sticker rond")
          |> clear_og_tags()}
 
@@ -191,7 +194,10 @@ defmodule StickerShopWeb.ShopLive do
         end
 
       _ ->
-        {:noreply, assign(socket, :page_title, "Boutique · Stickers")}
+        {:noreply,
+         socket
+         |> reset_modal_state()
+         |> assign(:page_title, "Boutique · Stickers")}
     end
   end
 
@@ -620,8 +626,23 @@ defmodule StickerShopWeb.ShopLive do
 
   @impl true
   def handle_info(:catalog_updated, socket) do
+    categories = Catalog.list_categories()
+    categories_by_slug = Map.new(categories, &{&1.slug, &1})
+
+    public_slugs =
+      categories
+      |> Enum.reject(&Category.protected?/1)
+      |> Enum.map(& &1.slug)
+
+    kept_unlocked =
+      socket.assigns.unlocked_categories
+      |> Enum.filter(&Map.has_key?(categories_by_slug, &1))
+
+    unlocked_categories = Enum.uniq(public_slugs ++ kept_unlocked)
+
     all_stickers = Catalog.list_active_stickers()
     all_merch = Catalog.list_active_merch_items()
+    active_promotions = Promotions.list_active_promotions()
 
     custom_map =
       socket.assigns.my_custom_stickers
@@ -630,20 +651,79 @@ defmodule StickerShopWeb.ShopLive do
 
     stickers_by_id = Map.merge(custom_map, Map.new(all_stickers ++ all_merch, &{&1.id, &1}))
 
-    active_sticker =
-      case socket.assigns.active_sticker do
-        nil -> nil
-        cur -> Map.get(stickers_by_id, cur.id) || cur
+    selected_category =
+      if socket.assigns.selected_category == "all" or
+           Map.has_key?(categories_by_slug, socket.assigns.selected_category) do
+        socket.assigns.selected_category
+      else
+        "all"
       end
 
-    {:noreply,
-     socket
-     |> assign(:all_stickers, all_stickers)
-     |> assign(:all_merch, all_merch)
-     |> assign(:gallery_counts, compute_gallery_counts(all_merch))
-     |> assign(:stickers_by_id, stickers_by_id)
-     |> assign(:active_sticker, active_sticker)
-     |> apply_gallery_filters([])}
+    category_counts =
+      compute_category_counts(all_stickers, categories, unlocked_categories, categories_by_slug)
+
+    landing_preview_stickers =
+      all_stickers
+      |> filter_stickers("all", unlocked_categories, categories_by_slug, "")
+      |> Enum.take(4)
+
+    prev_quantities = socket.assigns.quantities
+
+    quantities =
+      prev_quantities
+      |> Enum.filter(fn {{sticker_id, _fmt}, _qty} ->
+        Map.has_key?(stickers_by_id, sticker_id)
+      end)
+      |> Map.new()
+
+    custom_prices =
+      socket.assigns.custom_prices
+      |> Enum.filter(fn
+        {{sticker_id, _fmt}, _price} -> Map.has_key?(stickers_by_id, sticker_id)
+        {sticker_id, _price} -> Map.has_key?(stickers_by_id, sticker_id)
+      end)
+      |> Map.new()
+
+    raw_lines = cart_lines(stickers_by_id, quantities, custom_prices)
+
+    socket =
+      socket
+      |> assign(:categories, categories)
+      |> assign(:categories_by_slug, categories_by_slug)
+      |> assign(:unlocked_categories, unlocked_categories)
+      |> assign(:category_counts, category_counts)
+      |> assign(:all_stickers, all_stickers)
+      |> assign(:all_merch, all_merch)
+      |> assign(:active_promotions, active_promotions)
+      |> assign(:landing_preview_stickers, landing_preview_stickers)
+      |> assign(:gallery_counts, compute_gallery_counts(all_merch))
+      |> assign(:stickers_by_id, stickers_by_id)
+      |> assign(:quantities, quantities)
+      |> assign(:custom_prices, custom_prices)
+      |> CartManager.assign_cart(raw_lines)
+      |> CartManager.apply_filter(selected_category, socket.assigns.search_query)
+      |> apply_gallery_filters([])
+
+    socket =
+      if quantities != prev_quantities do
+        CartManager.push_cart_sync(socket)
+      else
+        socket
+      end
+
+    socket =
+      case socket.assigns.active_sticker do
+        nil ->
+          socket
+
+        cur ->
+          case Map.get(stickers_by_id, cur.id) do
+            nil -> reset_modal_state(socket)
+            updated -> assign(socket, :active_sticker, updated)
+          end
+      end
+
+    {:noreply, socket}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -724,19 +804,23 @@ defmodule StickerShopWeb.ShopLive do
     end
   end
 
+  defp reset_modal_state(socket) do
+    assign(socket,
+      active_sticker: nil,
+      active_custom_sticker: nil,
+      active_variant_id: nil,
+      active_photo_index: 0,
+      lightbox_open: false,
+      free_price_error: nil
+    )
+  end
+
   defp close_active_sticker(socket) do
     prev_sticker = socket.assigns.active_sticker
 
     socket =
       socket
-      |> assign(
-        active_sticker: nil,
-        active_custom_sticker: nil,
-        active_variant_id: nil,
-        active_photo_index: 0,
-        lightbox_open: false,
-        free_price_error: nil
-      )
+      |> reset_modal_state()
       |> clear_og_tags()
 
     if socket.assigns.live_action in [:shared_sticker, :shared_merch] do

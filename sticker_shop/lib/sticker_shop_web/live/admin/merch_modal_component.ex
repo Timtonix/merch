@@ -12,6 +12,7 @@ defmodule StickerShopWeb.Admin.MerchModalComponent do
   attr :active_merch_orders, :any, required: true
   attr :all_tags, :any, required: true
   attr :edit_sticker_form, :any, required: true
+  attr :image_preview_open, :boolean, default: false
   attr :merch_items, :any, required: true
   attr :uploads, :any, required: true
 
@@ -37,7 +38,7 @@ defmodule StickerShopWeb.Admin.MerchModalComponent do
         id="admin-sticker-modal"
         role="dialog"
         aria-modal="true"
-        phx-window-keydown="close_admin_sticker_modal"
+        phx-window-keydown={if !@image_preview_open, do: "close_admin_sticker_modal"}
         phx-key="escape"
         class="relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:max-w-2xl sm:rounded-3xl sm:p-6"
       >

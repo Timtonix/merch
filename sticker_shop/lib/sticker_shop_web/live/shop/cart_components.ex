@@ -311,8 +311,7 @@ defmodule StickerShopWeb.Shop.CartComponents do
               <span>
                 Ajoute encore <strong>{hint.missing_qty}</strong>
                 sticker(s) <strong>{promo_scope_hint(hint.promo)}</strong>
-                pour passer à <strong>-{hint.next_discount_percent}%</strong>
-                !
+                pour passer à <strong>-{hint.next_discount_percent}%</strong> !
               </span>
             </p>
           </div>

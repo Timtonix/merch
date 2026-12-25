@@ -522,6 +522,63 @@ defmodule StickerShop.CatalogTest do
       assert Formats.price_for_sticker(rect, "custom_40mm") == 15
       assert Formats.price_for_sticker(rect, "custom_50mm") == 20
       assert Formats.price_for_sticker(rect, "custom_100mm") == 25
+
+      # Merch and single_size_only must ignore raw format_id overrides (e.g. "poster_a4" or "small_4x4")
+      merch = %Sticker{
+        product_type: "merch",
+        unit_price_cents: 2500,
+        width_mm: 200,
+        height_mm: 200,
+        single_size_only: true
+      }
+
+      assert Formats.price_for_sticker(merch, "poster_a4") == 2500
+      assert Formats.price_for_sticker(merch, "small_4x4") == 2500
+      assert Formats.price_for_sticker(single, "poster_a4") == 40
+      assert Formats.price_for_sticker(single, "small_4x4") == 40
+    end
+  end
+
+  describe "security and validation regressions" do
+    test "Sticker.changeset/2 rejects invalid product_type" do
+      cs =
+        Sticker.changeset(%Sticker{}, %{
+          name: "Bad Type",
+          product_type: "invalid_type",
+          unit_price_cents: 100,
+          image_path: "/images/stickers/phoenix.svg",
+          width_mm: 60,
+          height_mm: 60
+        })
+
+      refute cs.valid?
+      assert errors_on(cs).product_type != []
+    end
+
+    test "ensure_default_categories/0 hashes bicus password and BICUS_PASSWORD only applies to default password" do
+      alias StickerShop.Catalog.Category
+      alias StickerShop.Security.PasswordHasher
+
+      prev = System.get_env("BICUS_PASSWORD")
+
+      on_exit(fn ->
+        if prev,
+          do: System.put_env("BICUS_PASSWORD", prev),
+          else: System.delete_env("BICUS_PASSWORD")
+      end)
+
+      System.put_env("BICUS_PASSWORD", "env-secret-99")
+      StickerShop.Repo.delete_all(from c in Category, where: c.slug == "bicus")
+      :ok = Catalog.ensure_default_categories()
+
+      bicus = Catalog.get_category_by_slug("bicus")
+      assert PasswordHasher.hashed?(bicus.password)
+      assert Category.valid_password?(bicus, "env-secret-99")
+
+      # Once admin changes password in DB, env password must no longer bypass it
+      {:ok, updated} = Catalog.update_category(bicus, %{password: "custom-admin-pwd"})
+      assert Category.valid_password?(updated, "custom-admin-pwd")
+      refute Category.valid_password?(updated, "env-secret-99")
     end
   end
 

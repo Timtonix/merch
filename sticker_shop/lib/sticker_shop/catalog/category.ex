@@ -121,6 +121,7 @@ defmodule StickerShop.Catalog.Category do
         true
 
       is_binary(env_pwd) and String.trim(env_pwd) != "" and
+        is_binary(db_pwd) and PasswordHasher.verify("bicus123", String.trim(db_pwd)) and
           PasswordHasher.verify(trimmed, String.trim(env_pwd)) ->
         true
 

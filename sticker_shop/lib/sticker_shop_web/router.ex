@@ -21,18 +21,23 @@ defmodule StickerShopWeb.Router do
   scope "/", StickerShopWeb do
     pipe_through :browser
 
-    live "/", ShopLive, :landing
-    live "/boutique", ShopLive, :index
-    live "/galerie", ShopLive, :gallery
-    live "/galerie/:token", ShopLive, :shared_merch
-    live "/creer", ShopLive, :customizer
-    live "/s/:token", ShopLive, :shared_sticker
+    live_session :public do
+      live "/", ShopLive, :landing
+      live "/boutique", ShopLive, :index
+      live "/galerie", ShopLive, :gallery
+      live "/galerie/:token", ShopLive, :shared_merch
+      live "/creer", ShopLive, :customizer
+      live "/s/:token", ShopLive, :shared_sticker
+    end
   end
 
   scope "/admin", StickerShopWeb.Admin do
     pipe_through [:browser, :admin_auth]
 
-    live "/", OrderLive
+    live_session :admin, on_mount: [{StickerShopWeb.Admin.AuthHook, :ensure_admin}] do
+      live "/", OrderLive
+    end
+
     get "/print-sheet", PrintSheetController, :sheet
     get "/print-sheet/pdf", PrintSheetController, :pdf
     post "/print-sheet/mark-printed", PrintSheetController, :mark_printed

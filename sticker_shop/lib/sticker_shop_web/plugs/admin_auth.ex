@@ -37,7 +37,11 @@ defmodule StickerShopWeb.Plugs.AdminAuth do
       {user, pass} ->
         if Plug.Crypto.secure_compare(user, username) and
              Plug.Crypto.secure_compare(pass, password) do
-          conn
+          if Map.has_key?(conn.private, :plug_session) do
+            Plug.Conn.put_session(conn, :admin_authenticated, true)
+          else
+            conn
+          end
         else
           handle_auth_failure(conn)
         end

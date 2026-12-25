@@ -344,14 +344,12 @@ defmodule StickerShop.Catalog.Formats do
   """
   def price_for_sticker(sticker, format_id) when is_map(sticker) do
     base = Map.get(sticker, :unit_price_cents) || 20
-    product_type = Map.get(sticker, :product_type) || "sticker"
-    single_size? = (Map.get(sticker, :single_size_only) || false) or product_type != "sticker"
+    fmt = get_for_sticker(sticker, format_id)
 
-    if not single_size? and custom_format_id?(format_id) do
-      fmt = get_for_sticker(sticker, format_id)
+    if Map.get(fmt, :custom_size, false) do
       custom_price_cents(base, fmt.width_mm, fmt.height_mm)
     else
-      price_for(base, format_id)
+      price_for(base, fmt.id)
     end
   end
 

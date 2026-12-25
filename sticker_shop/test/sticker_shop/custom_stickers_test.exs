@@ -694,10 +694,15 @@ defmodule StickerShop.CustomStickersTest do
       assert is_nil(Repo.get(CustomSticker, old_unordered.id))
       assert is_nil(Catalog.get_sticker(old_unordered_sticker.id))
 
-      # Printed old -> files + custom_sticker removed, sticker & order_item preserved
+      # Printed old -> files + custom_sticker + sticker removed, order_item keeps snapshot with sticker_id: nil
       refute File.exists?(old_printed_disk)
       assert is_nil(Repo.get(CustomSticker, old_printed.id))
-      assert Catalog.get_sticker(old_printed_sticker.id) != nil
+      assert is_nil(Catalog.get_sticker(old_printed_sticker.id))
+      reloaded_printed = Orders.get_order!(printed_order.id)
+      assert [printed_oi] = reloaded_printed.order_items
+      assert printed_oi.sticker_id == nil
+      assert printed_oi.sticker_name == old_printed_sticker.name
+      assert Orders.OrderItem.deleted_product?(printed_oi)
 
       # Fresh, unprinted order, and pending admin approval -> all preserved!
       assert File.exists?(old_unprinted_disk)
@@ -705,6 +710,39 @@ defmodule StickerShop.CustomStickersTest do
       assert Catalog.get_sticker(fresh_sticker.id) != nil
       assert Repo.get(CustomSticker, old_unprinted.id) != nil
       assert Repo.get(CustomSticker, old_pending.id) != nil
+    end
+
+    test "converts WebP data URL to PNG before SVG rendering so subject pixels are always rendered and persists fit_mode" do
+      {:ok, rect} = Image.new(200, 200, bands: 4, color: [30, 140, 240, 255])
+      {:ok, webp_bin} = Image.write(rect, :memory, suffix: ".webp", quality: 90)
+      webp_uri = "data:image/webp;base64," <> Base.encode64(webp_bin)
+
+      {:ok, %{custom_sticker: custom, sticker: sticker}} =
+        CustomStickers.create_custom_sticker(%{
+          "top_text" => "WEBP OK",
+          "bg_removed" => true,
+          "fit_mode" => "contain",
+          "image_data_url" => webp_uri
+        })
+
+      on_exit(fn ->
+        ImageOptimizer.remove_uploaded_sticker(custom.source_image_path)
+        ImageOptimizer.remove_uploaded_sticker(custom.rendered_image_path)
+      end)
+
+      assert custom.fit_mode == "contain"
+      assert {:ok, disk_png} = ImageOptimizer.resolve_disk_path(sticker.image_path)
+      {:ok, rendered} = Image.open(disk_png)
+      {:ok, center_crop} = Image.crop(rendered, 950, 950, 100, 100)
+      {:ok, rgba} = Vix.Vips.Image.write_to_binary(center_crop)
+
+      blue_px =
+        rgba
+        |> :binary.bin_to_list()
+        |> Enum.chunk_every(4)
+        |> Enum.count(fn [r, _g, b, a] -> a > 200 and b > 180 and r < 90 end)
+
+      assert blue_px > 5000
     end
   end
 end

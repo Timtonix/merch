@@ -184,8 +184,7 @@ defmodule StickerShopWeb.Admin.OrderLive do
   def handle_event("update_status", %{"order_id" => id, "status" => status}, socket) do
     with {order_id, ""} <- Integer.parse(id),
          order when not is_nil(order) <- Enum.find(socket.assigns.orders, &(&1.id == order_id)),
-         status_atom when status_atom in [:pending, :confirmed, :printed, :fulfilled, :cancelled] <-
-           String.to_existing_atom(status),
+         {:ok, status_atom} <- parse_order_status(status),
          {:ok, _updated} <- Orders.update_order_status(order, status_atom) do
       extra_msg =
         if status_atom == :printed and order.status != :printed do
@@ -424,6 +423,13 @@ defmodule StickerShopWeb.Admin.OrderLive do
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  defp parse_order_status("pending"), do: {:ok, :pending}
+  defp parse_order_status("confirmed"), do: {:ok, :confirmed}
+  defp parse_order_status("printed"), do: {:ok, :printed}
+  defp parse_order_status("fulfilled"), do: {:ok, :fulfilled}
+  defp parse_order_status("cancelled"), do: {:ok, :cancelled}
+  defp parse_order_status(_), do: :error
 
   defp refresh_stats(socket) do
     stats = Orders.dashboard_stats()

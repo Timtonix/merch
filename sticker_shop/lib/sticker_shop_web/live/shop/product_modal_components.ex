@@ -77,12 +77,32 @@ defmodule StickerShopWeb.Shop.ProductModalComponents do
           id="sticker-order-modal"
           role="dialog"
           aria-modal="true"
+          phx-hook=".ModalKeyboardGuard"
           phx-window-keydown="modal_keydown"
           class={[
             "relative z-10 max-h-[92dvh] w-full overflow-y-auto overflow-x-hidden rounded-t-3xl border border-zinc-200 bg-white px-5 pb-6 pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 sm:rounded-3xl sm:p-6",
             if(is_merch?, do: "sm:max-w-4xl", else: "sm:max-w-md")
           ]}
         >
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".ModalKeyboardGuard">
+            export default {
+              mounted() {
+                this.onKeyDown = (e) => {
+                  const tag = e.target && e.target.tagName;
+                  if (
+                    (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") &&
+                    (e.key === "ArrowLeft" || e.key === "ArrowRight")
+                  ) {
+                    e.stopPropagation();
+                  }
+                };
+                this.el.addEventListener("keydown", this.onKeyDown);
+              },
+              destroyed() {
+                if (this.onKeyDown) this.el.removeEventListener("keydown", this.onKeyDown);
+              }
+            };
+          </script>
           <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 sm:hidden" />
 
           <div class="flex items-center justify-between gap-2 pb-3">

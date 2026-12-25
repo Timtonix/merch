@@ -9,7 +9,11 @@ defmodule StickerShop.Catalog do
   alias StickerShop.Orders.OrderItem
 
   def broadcast_catalog_updated do
-    Phoenix.PubSub.broadcast(StickerShop.PubSub, "catalog:updates", :catalog_updated)
+    if Process.whereis(StickerShop.PubSub) do
+      Phoenix.PubSub.broadcast(StickerShop.PubSub, "catalog:updates", :catalog_updated)
+    else
+      :ok
+    end
   end
 
   # --- Stickers ---
@@ -469,7 +473,10 @@ defmodule StickerShop.Catalog do
         %{
           slug: "bicus",
           name: "Bicus",
-          password: System.get_env("BICUS_PASSWORD") || "bicus123",
+          password:
+            StickerShop.Security.PasswordHasher.hash(
+              System.get_env("BICUS_PASSWORD") || "bicus123"
+            ),
           inserted_at: now,
           updated_at: now
         }
@@ -490,15 +497,29 @@ defmodule StickerShop.Catalog do
   end
 
   def create_category(attrs) do
-    %Category{}
-    |> Category.changeset(attrs)
-    |> Repo.insert()
+    case %Category{}
+         |> Category.changeset(attrs)
+         |> Repo.insert() do
+      {:ok, category} ->
+        broadcast_catalog_updated()
+        {:ok, category}
+
+      error ->
+        error
+    end
   end
 
   def update_category(%Category{} = category, attrs) do
-    category
-    |> Category.changeset(attrs)
-    |> Repo.update()
+    case category
+         |> Category.changeset(attrs)
+         |> Repo.update() do
+      {:ok, updated} ->
+        broadcast_catalog_updated()
+        {:ok, updated}
+
+      error ->
+        error
+    end
   end
 
   def change_category(%Category{} = category, attrs \\ %{}) do
@@ -514,17 +535,27 @@ defmodule StickerShop.Catalog do
   end
 
   def delete_category(%Category{} = category) do
-    Repo.transaction(fn ->
-      from(s in Sticker, where: s.category == ^category.slug)
-      |> Repo.update_all(
-        set: [category: "general", updated_at: DateTime.utc_now() |> DateTime.truncate(:second)]
-      )
+    result =
+      Repo.transaction(fn ->
+        from(s in Sticker, where: s.category == ^category.slug)
+        |> Repo.update_all(
+          set: [category: "general", updated_at: DateTime.utc_now() |> DateTime.truncate(:second)]
+        )
 
-      case Repo.delete(category) do
-        {:ok, deleted} -> deleted
-        {:error, changeset} -> Repo.rollback(changeset)
-      end
-    end)
+        case Repo.delete(category) do
+          {:ok, deleted} -> deleted
+          {:error, changeset} -> Repo.rollback(changeset)
+        end
+      end)
+
+    case result do
+      {:ok, deleted} ->
+        broadcast_catalog_updated()
+        {:ok, deleted}
+
+      error ->
+        error
+    end
   end
 
   # --- Bonus Stickers (remplissage marges A4) ---

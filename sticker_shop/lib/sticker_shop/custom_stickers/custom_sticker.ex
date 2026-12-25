@@ -26,6 +26,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     field :zoom, :float, default: 1.0
     field :offset_x, :float, default: 0.0
     field :offset_y, :float, default: 0.0
+    field :fit_mode, :string, default: "cover"
     field :bg_removed, :boolean, default: false
     field :bw_filter, :boolean, default: false
     field :drop_shadow_enabled, :boolean, default: false
@@ -62,6 +63,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
       :zoom,
       :offset_x,
       :offset_y,
+      :fit_mode,
       :bg_removed,
       :bw_filter,
       :drop_shadow_enabled,
@@ -79,6 +81,7 @@ defmodule StickerShop.CustomStickers.CustomSticker do
     |> validate_length(:top_text, max: 36)
     |> validate_length(:bottom_text, max: 36)
     |> validate_inclusion(:text_style, @text_styles)
+    |> validate_inclusion(:fit_mode, ["cover", "contain"])
     |> validate_inclusion(:publish_status, @publish_statuses)
     |> validate_format(:text_outline_color, ~r/^#[0-9a-fA-F]{6}$/)
     |> validate_number(:text_outline_width,
@@ -149,10 +152,17 @@ defmodule StickerShop.CustomStickers.CustomSticker do
         _ -> "none"
       end
 
+    fit_mode =
+      case get_field(changeset, :fit_mode) do
+        mode when mode in ["cover", "contain"] -> mode
+        _ -> if(bg_removed, do: "contain", else: "cover")
+      end
+
     changeset
     |> put_change(:top_text, top)
     |> put_change(:bottom_text, bottom)
     |> put_change(:bg_removed, bg_removed)
+    |> put_change(:fit_mode, fit_mode)
     |> put_change(:bw_filter, bw_filter)
     |> put_change(:drop_shadow_enabled, drop_shadow_enabled)
     |> put_change(:inner_bg_color, inner_bg_color)

@@ -176,45 +176,52 @@ defmodule StickerShop.Orders do
   end
 
   def mark_orders_as_printed(ids) when is_list(ids) do
-    orders_to_print =
-      Repo.all(
-        from o in Order,
-          where: o.id in ^ids and o.status != :printed,
-          order_by: [asc: o.id],
-          preload: [order_items: :sticker]
-      )
-
     now = DateTime.utc_now() |> DateTime.truncate(:second)
-    pages = SheetPacker.estimate_pages_for_orders(orders_to_print)
-    stickers_count = count_sticker_only_items(orders_to_print)
     unit_cost = sheet_cost_cents()
 
-    {:ok, {count, result}} =
+    {:ok, {count, result, printed_orders}} =
       Repo.transaction(fn ->
-        if orders_to_print != [] and pages > 0 do
-          batch =
-            Repo.insert!(%PrintBatch{
-              pages_count: pages,
-              sheet_cost_cents: unit_cost,
-              total_cost_cents: pages * unit_cost,
-              stickers_count: stickers_count,
-              printed_at: now
-            })
+        orders_to_print =
+          Repo.all(
+            from o in Order,
+              where: o.id in ^ids and o.status in [:pending, :confirmed],
+              order_by: [asc: o.id],
+              lock: "FOR UPDATE"
+          )
+          |> Repo.preload(order_items: [:sticker, :variant])
 
+        if orders_to_print == [] do
+          {0, nil, []}
+        else
           target_ids = Enum.map(orders_to_print, & &1.id)
+          pages = SheetPacker.estimate_pages_for_orders(orders_to_print)
+          stickers_count = count_sticker_only_items(orders_to_print)
+
+          set_fields =
+            if pages > 0 do
+              batch =
+                Repo.insert!(%PrintBatch{
+                  pages_count: pages,
+                  sheet_cost_cents: unit_cost,
+                  total_cost_cents: pages * unit_cost,
+                  stickers_count: stickers_count,
+                  printed_at: now
+                })
+
+              [status: :printed, print_batch_id: batch.id, updated_at: now]
+            else
+              [status: :printed, updated_at: now]
+            end
 
           {updated_count, res} =
             from(o in Order, where: o.id in ^target_ids)
-            |> Repo.update_all(set: [status: :printed, print_batch_id: batch.id, updated_at: now])
+            |> Repo.update_all(set: set_fields)
 
-          {updated_count, res}
-        else
-          from(o in Order, where: o.id in ^ids)
-          |> Repo.update_all(set: [status: :printed, updated_at: now])
+          {updated_count, res, orders_to_print}
         end
       end)
 
-    Enum.each(orders_to_print, fn order ->
+    Enum.each(printed_orders, fn order ->
       OrderNotifier.deliver_order_printed(%{order | status: :printed, updated_at: now})
     end)
 
@@ -307,17 +314,20 @@ defmodule StickerShop.Orders do
     end
   end
 
-  def update_order_status(%Order{} = order, status) do
-    previous_status = order.status
-    order = Repo.preload(order, order_items: [:sticker, :variant])
-
+  def update_order_status(%Order{id: order_id}, status) do
     result =
       Repo.transaction(fn ->
-        changeset = Order.changeset(order, %{status: status})
+        locked_order =
+          Repo.one!(from o in Order, where: o.id == ^order_id, lock: "FOR UPDATE")
+          |> Repo.preload(order_items: [:sticker, :variant])
+
+        previous_status = locked_order.status
+        changeset = Order.changeset(locked_order, %{status: status})
 
         changeset =
-          if status == :printed and previous_status != :printed and is_nil(order.print_batch_id) do
-            pages = SheetPacker.estimate_pages_for_orders([order])
+          if status == :printed and previous_status != :printed and
+               is_nil(locked_order.print_batch_id) do
+            pages = SheetPacker.estimate_pages_for_orders([locked_order])
 
             if pages > 0 do
               unit_cost = sheet_cost_cents()
@@ -328,7 +338,7 @@ defmodule StickerShop.Orders do
                   pages_count: pages,
                   sheet_cost_cents: unit_cost,
                   total_cost_cents: pages * unit_cost,
-                  stickers_count: count_sticker_only_items([order]),
+                  stickers_count: count_sticker_only_items([locked_order]),
                   printed_at: now
                 })
 
@@ -344,10 +354,10 @@ defmodule StickerShop.Orders do
           {:ok, updated} ->
             cond do
               status == :cancelled and previous_status != :cancelled ->
-                restore_order_stock(Repo, order)
+                restore_order_stock(Repo, locked_order)
 
               previous_status == :cancelled and status != :cancelled ->
-                case reserve_order_items_stock(Repo, order.order_items) do
+                case reserve_order_items_stock(Repo, locked_order.order_items) do
                   {:ok, :reserved} -> :ok
                   {:error, reason} -> Repo.rollback(reason)
                 end
@@ -356,7 +366,7 @@ defmodule StickerShop.Orders do
                 :ok
             end
 
-            updated
+            {updated, previous_status}
 
           {:error, err} ->
             Repo.rollback(err)
@@ -364,7 +374,7 @@ defmodule StickerShop.Orders do
       end)
 
     case result do
-      {:ok, updated} ->
+      {:ok, {updated, previous_status}} ->
         updated = Repo.preload(updated, order_items: [:sticker, :variant])
 
         if (status == :cancelled and previous_status != :cancelled) or
@@ -700,7 +710,51 @@ defmodule StickerShop.Orders do
       end
     end)
     |> case do
-      {:ok, normalized} -> {:ok, Enum.reverse(normalized)}
+      {:ok, normalized} ->
+        merged = merge_duplicate_items(Enum.reverse(normalized))
+        revalidate_merged_stock(merged)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp merge_duplicate_items(items) do
+    {merged_map, order_keys} =
+      Enum.reduce(items, {%{}, []}, fn item, {map, keys} ->
+        key = {item.sticker_id, item.format}
+
+        case Map.get(map, key) do
+          nil ->
+            {Map.put(map, key, item), [key | keys]}
+
+          existing ->
+            new_qty = existing.quantity + item.quantity
+
+            updated = %{
+              existing
+              | quantity: new_qty,
+                line_total: new_qty * existing.unit_price_cents
+            }
+
+            {Map.put(map, key, updated), keys}
+        end
+      end)
+
+    order_keys
+    |> Enum.reverse()
+    |> Enum.map(&Map.fetch!(merged_map, &1))
+  end
+
+  defp revalidate_merged_stock(items) do
+    Enum.reduce_while(items, {:ok, []}, fn item, {:ok, acc} ->
+      case check_variant_availability(item.sticker, item.variant, item.quantity) do
+        :ok -> {:cont, {:ok, [item | acc]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, ok_items} -> {:ok, Enum.reverse(ok_items)}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -900,7 +954,7 @@ defmodule StickerShop.Orders do
     pending_stickers_count =
       pending_orders
       |> Enum.filter(&(&1.status == :pending))
-      |> count_stickers_in_orders()
+      |> count_sticker_only_items()
 
     pending_pages = SheetPacker.estimate_pages_for_orders(pending_orders)
     pending_cost_cents = pending_pages * unit_cost_cents

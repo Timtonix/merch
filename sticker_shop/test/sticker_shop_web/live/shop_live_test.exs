@@ -1203,4 +1203,38 @@ defmodule StickerShopWeb.ShopLiveTest do
     assert html =~ ~s(property="og:title" content="Lino Alpha")
     assert html =~ ~s(property="og:image")
   end
+
+  test "handles :catalog_updated without crashing when a cart item is deactivated and closes modal on patch",
+       %{conn: conn, phoenix: phoenix} do
+    {:ok, view, _html} = live(conn, ~p"/boutique")
+
+    view |> element("#sticker-tile-#{phoenix.id}") |> render_click()
+    view |> element("#modal-quick-add-btn") |> render_click()
+    assert has_element?(view, "#cart-count", "1")
+
+    # Admin adds a new sticker and deactivates Phoenix while it is in the shopper's cart
+    {:ok, fresh} =
+      Catalog.create_sticker(%{
+        name: "Nouveau Live",
+        category: "general",
+        unit_price_cents: 20,
+        image_path: "/images/stickers/phoenix.svg",
+        width_mm: 60,
+        height_mm: 60
+      })
+
+    {:ok, _} = Catalog.toggle_sticker_active(phoenix)
+
+    assert has_element?(view, "#sticker-tile-#{fresh.id}")
+    refute has_element?(view, "#sticker-tile-#{phoenix.id}")
+    assert has_element?(view, "#cart-count", "0")
+    refute has_element?(view, "#sticker-order-modal")
+
+    # Open shared sticker modal then patch to /galerie -> modal closes cleanly
+    {:ok, shared_view, _html} = live(conn, ~p"/s/#{fresh.share_token}")
+    assert has_element?(shared_view, "#sticker-order-modal")
+    shared_view |> element("#nav-gallery-link") |> render_click()
+    assert_patch(shared_view, ~p"/galerie")
+    refute has_element?(shared_view, "#sticker-order-modal")
+  end
 end

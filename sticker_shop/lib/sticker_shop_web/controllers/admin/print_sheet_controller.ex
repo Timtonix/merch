@@ -8,7 +8,8 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
   def sheet(conn, params) do
     {orders, order_id_param} = load_orders(params)
     fill_bonus = parse_bonus_param(params)
-    bonus_stickers = if fill_bonus, do: Catalog.list_active_bonus_stickers(), else: []
+    active_bonus = Catalog.list_active_bonus_stickers()
+    bonus_stickers = if fill_bonus, do: active_bonus, else: []
 
     packed =
       SheetPacker.pack_orders(orders,
@@ -22,7 +23,7 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
       orders: orders,
       packed: packed,
       fill_bonus: fill_bonus,
-      has_active_bonus: Catalog.list_active_bonus_stickers() != [],
+      has_active_bonus: active_bonus != [],
       order_id_param: order_id_param,
       order_ids: Enum.map(orders, & &1.id)
     )
@@ -80,6 +81,12 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
     end
   end
 
+  def mark_printed(conn, _params) do
+    conn
+    |> put_flash(:info, "Aucune commande sélectionnée.")
+    |> redirect(to: ~p"/admin")
+  end
+
   defp parse_bonus_param(params) do
     params["bonus"] not in ["false", "0"]
   end
@@ -87,12 +94,12 @@ defmodule StickerShopWeb.Admin.PrintSheetController do
   defp load_orders(params) do
     case params["order_id"] do
       nil ->
-        {Orders.list_pending_orders(), nil}
+        {Orders.list_pending_sticker_orders(), nil}
 
       id ->
         case Integer.parse(id) do
           {order_id, ""} -> {[Orders.get_order!(order_id)], order_id}
-          _ -> {Orders.list_pending_orders(), nil}
+          _ -> {Orders.list_pending_sticker_orders(), nil}
         end
     end
   end

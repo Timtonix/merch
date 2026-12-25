@@ -1,7 +1,14 @@
+import { clamp } from "./draft_store";
+
 let _heicConverterPromise = null;
 export function loadHeicConverter() {
   if (!_heicConverterPromise) {
-    _heicConverterPromise = import("heic2any").then((mod) => mod?.default || mod);
+    _heicConverterPromise = import("heic2any")
+      .then((mod) => mod?.default || mod)
+      .catch((err) => {
+        _heicConverterPromise = null;
+        throw err;
+      });
   }
   return _heicConverterPromise;
 }
@@ -9,7 +16,12 @@ export function loadHeicConverter() {
 let _removeBgPromise = null;
 export function loadRemoveBackground() {
   if (!_removeBgPromise) {
-    _removeBgPromise = import("@imgly/background-removal").then((mod) => mod.removeBackground);
+    _removeBgPromise = import("@imgly/background-removal")
+      .then((mod) => mod.removeBackground)
+      .catch((err) => {
+        _removeBgPromise = null;
+        throw err;
+      });
   }
   return _removeBgPromise;
 }

@@ -5,6 +5,7 @@ defmodule StickerShop.Promotions do
   """
 
   import Ecto.Query, warn: false
+  alias StickerShop.Catalog
   alias StickerShop.Promotions.Promotion
   alias StickerShop.Repo
 
@@ -41,15 +42,29 @@ defmodule StickerShop.Promotions do
   end
 
   def create_promotion(attrs) do
-    %Promotion{}
-    |> Promotion.changeset(attrs)
-    |> Repo.insert()
+    case %Promotion{}
+         |> Promotion.changeset(attrs)
+         |> Repo.insert() do
+      {:ok, promo} ->
+        Catalog.broadcast_catalog_updated()
+        {:ok, promo}
+
+      error ->
+        error
+    end
   end
 
   def update_promotion(%Promotion{} = promo, attrs) do
-    promo
-    |> Promotion.changeset(attrs)
-    |> Repo.update()
+    case promo
+         |> Promotion.changeset(attrs)
+         |> Repo.update() do
+      {:ok, updated} ->
+        Catalog.broadcast_catalog_updated()
+        {:ok, updated}
+
+      error ->
+        error
+    end
   end
 
   def toggle_promotion_active(%Promotion{} = promo) do
@@ -57,7 +72,14 @@ defmodule StickerShop.Promotions do
   end
 
   def delete_promotion(%Promotion{} = promo) do
-    Repo.delete(promo)
+    case Repo.delete(promo) do
+      {:ok, deleted} ->
+        Catalog.broadcast_catalog_updated()
+        {:ok, deleted}
+
+      error ->
+        error
+    end
   end
 
   @doc """

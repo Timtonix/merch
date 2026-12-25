@@ -237,8 +237,9 @@ defmodule StickerShop.Catalog.Sticker do
   defp normalize_product_fields(changeset) do
     product_type =
       case get_field(changeset, :product_type) do
-        type when type in @product_types -> type
-        _ -> "sticker"
+        nil -> "sticker"
+        "" -> "sticker"
+        other -> other
       end
 
     extras =

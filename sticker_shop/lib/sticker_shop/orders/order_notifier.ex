@@ -540,7 +540,16 @@ defmodule StickerShop.Orders.OrderNotifier do
 
       true ->
         format = Formats.get(item.format || Formats.default_id())
-        {format.label, format.dimensions_label}
+
+        dims =
+          if is_integer(item.width_mm) and is_integer(item.height_mm) and
+               item.width_mm > 0 and item.height_mm > 0 do
+            Formats.format_dimensions_label(item.width_mm, item.height_mm)
+          else
+            format.dimensions_label
+          end
+
+        {format.label, dims}
     end
   end
 

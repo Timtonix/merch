@@ -1042,4 +1042,33 @@ defmodule StickerShopWeb.Admin.OrderLiveTest do
     view |> element("#preview-order-item-#{item.id}") |> render_click()
     assert has_element?(view, "#admin-order-item-preview-modal", "Image non disponible")
   end
+
+  test "AuthHook rejects unauthenticated LiveView session and update_status ignores unknown statuses",
+       %{conn: conn, order1: order1} do
+    socket = %Phoenix.LiveView.Socket{}
+
+    assert {:halt, redirected} =
+             StickerShopWeb.Admin.AuthHook.on_mount(:ensure_admin, %{}, %{}, socket)
+
+    assert {:redirect, %{to: "/"}} = redirected.redirected
+
+    assert {:cont, _} =
+             StickerShopWeb.Admin.AuthHook.on_mount(
+               :ensure_admin,
+               %{},
+               %{"admin_authenticated" => true},
+               socket
+             )
+
+    conn = admin_conn(conn)
+    {:ok, view, _html} = live(conn, ~p"/admin")
+
+    render_hook(view, "update_status", %{
+      "order_id" => "#{order1.id}",
+      "status" => "totally_bogus"
+    })
+
+    assert has_element?(view, "#order-card-#{order1.id}")
+    assert Orders.get_order!(order1.id).status == :pending
+  end
 end
